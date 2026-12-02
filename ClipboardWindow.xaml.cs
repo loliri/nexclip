@@ -129,10 +129,10 @@ public sealed partial class ClipboardWindow : Window
         SystemBackdrop = App.CreateBackdrop();
         DisableCaptionDoubleClick();
         _current = this;
-        if (Content is Views.ClipboardMainPage hitTestPage)
-        {
-            _searchBoxHitTest = hitTestPage.IsScreenPointInSearchBox;
-        }
+        // if (Content is Views.ClipboardMainPage hitTestPage)
+        // {
+        //     _searchBoxHitTest = hitTestPage.IsScreenPointInSearchBox;
+        // }
 
         // 静默浮窗的样式必须在构造期就位:窗口从不激活,Activated 事件不会触发,
         // 靠"激活时补样式"就永远补不上 —— 任务栏与 Alt-Tab 里会留下一个影子窗口。
@@ -1925,7 +1925,7 @@ public sealed partial class ClipboardWindow : Window
     {
         var scale = root.XamlRoot.RasterizationScale;
         var regions = new List<RectInt32>();
-        foreach (var name in new[] { "SearchBoxHost", "SearchBox", "TopButtons" })
+        foreach (var name in new[] { "TopButtons" })
         {
             if (root.FindName(name) is FrameworkElement el &&
                 el.ActualWidth > 0 && el.ActualHeight > 0)

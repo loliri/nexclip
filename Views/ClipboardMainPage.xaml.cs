@@ -54,11 +54,11 @@ public sealed partial class ClipboardMainPage : Page
                 // 拾取模式里"用户要打字"的信号(点搜索框 / Ctrl+F / 打开改名弹窗)。
                 // 窗口此时已转入输入模式(真的拿到了焦点),这里把焦点交给搜索框,
                 // 输入法与光标才是正常的 —— 这也是不能用键盘钩子"转发打字"的原因。
-                win.TextInputRequested += () =>
-                {
-                    SearchBox.Focus(FocusState.Programmatic);
-                    SearchBox.SelectAll();
-                };
+                // win.TextInputRequested += () =>
+                // {
+                //     SearchBox.Focus(FocusState.Programmatic);
+                //     SearchBox.SelectAll();
+                // };
                 // 每次呼出时刷新置顶提示:用户在设置里改过置顶热键后提示随之更新
                 win.Shown += () => ToolTipService.SetToolTip(TopmostButton, BuildTopmostTooltip(win.IsTopmost));
             }
@@ -66,7 +66,7 @@ public sealed partial class ClipboardMainPage : Page
         ActualThemeChanged += (_, _) => RefreshThemeIcons();
         // 静默浮窗里点击搜索框:窗口默认不激活(点哪儿都不抢焦点),点搜索框是明确的"我要打字",
         // 此时才把窗口转成激活态 —— 否则 TextBox 永远拿不到键盘与输入法。
-        SearchBox.PointerPressed += (_, _) => App.ClipboardWindow?.BeginTextInput();
+        // SearchBox.PointerPressed += (_, _) => App.ClipboardWindow?.BeginTextInput();
         // 列表模板应用后挂接内部 ScrollViewer,跟踪滚动位置
         EntryList.Loaded += (_, _) => AttachScroller();
 
@@ -123,7 +123,7 @@ public sealed partial class ClipboardMainPage : Page
         TopmostIconPin.Source = Lucide.Pin;
         TopmostIconPinOff.Source = Lucide.PinOffActive;
         SettingsButtonImage.Source = Lucide.Settings;
-        ClearSearchImage.Source = Lucide.X;
+        // ClearSearchImage.Source = Lucide.X;
         ClearHistoryButtonImage.Source = Lucide.Trash;
         ViewerInfoIcon.Source = Lucide.Image;
         ViewerCloseIcon.Source = Lucide.X;
@@ -390,12 +390,12 @@ public sealed partial class ClipboardMainPage : Page
     }
 
     /// <summary>Ctrl+F:聚焦搜索框并全选,直接输入即可过滤。</summary>
-    private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        SearchBox.Focus(FocusState.Programmatic);
-        SearchBox.SelectAll();
-    }
+    // private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    // {
+    //     args.Handled = true;
+    //     SearchBox.Focus(FocusState.Programmatic);
+    //     SearchBox.SelectAll();
+    // }
 
     /// <summary>呼出窗口后聚焦列表并选中条目(回车即粘贴)。若开启保持位置则不强制滚回首项。</summary>
     private void FocusEntryList()
@@ -1658,23 +1658,23 @@ public sealed partial class ClipboardMainPage : Page
         if (e.Handled) return;
 
         // 空格键极速看图/关图 (类似 macOS QuickLook / PowerToys Peek，搜索框聚焦输入时不拦截)
-        if (e.Key == VirtualKey.Space && SearchBox.FocusState == FocusState.Unfocused)
-        {
-            if (ImageViewerOverlay.Visibility == Visibility.Visible)
-            {
-                e.Handled = true;
-                CloseImageViewer();
-                return;
-            }
-            // 批量模式下 SelectedItem 是"勾选"而非"当前光标条目",不据此弹大图
-            else if (!_history.IsMultiSelectMode &&
-                     EntryList.SelectedItem is HistoryItemViewModel { IsImage: true } selectedImageVm)
-            {
-                e.Handled = true;
-                OpenImageViewer(selectedImageVm);
-                return;
-            }
-        }
+        // if (e.Key == VirtualKey.Space && SearchBox.FocusState == FocusState.Unfocused)
+        // {
+        //     if (ImageViewerOverlay.Visibility == Visibility.Visible)
+        //     {
+        //         e.Handled = true;
+        //         CloseImageViewer();
+        //         return;
+        //     }
+        //     // 批量模式下 SelectedItem 是"勾选"而非"当前光标条目",不据此弹大图
+        //     else if (!_history.IsMultiSelectMode &&
+        //              EntryList.SelectedItem is HistoryItemViewModel { IsImage: true } selectedImageVm)
+        //     {
+        //         e.Handled = true;
+        //         OpenImageViewer(selectedImageVm);
+        //         return;
+        //     }
+        // }
 
         // 若大图查看器处于激活态，不拦截数字键
         if (ImageViewerOverlay.Visibility == Visibility.Visible) return;
@@ -1847,13 +1847,13 @@ public sealed partial class ClipboardMainPage : Page
         }
     }
 
-    private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox tb)
-        {
-            tb.BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 37, 99, 235));
-        }
-    }
+    // private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
+    // {
+    //     if (sender is TextBox tb)
+    //     {
+    //         tb.BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 37, 99, 235));
+    //     }
+    // }
 
     /// <summary>
     /// 屏幕坐标(物理像素)是否落在搜索框上。
@@ -1861,39 +1861,39 @@ public sealed partial class ClipboardMainPage : Page
     /// <para>窗口子类化过程用它判断"这一下点击是不是用户想打字":是的话就把窗口转成输入模式,
     /// 否则保持不激活。子类化过程是静态委托、拿不到 XAML 树,所以由窗口构造时把本方法挂上去。</para>
     /// </summary>
-    internal bool IsScreenPointInSearchBox(IntPtr hwnd, int screenX, int screenY)
-    {
-        try
-        {
-            if (SearchBoxHost.XamlRoot is not { } root) return false;
-            if (hwnd == IntPtr.Zero) return false;
+    // internal bool IsScreenPointInSearchBox(IntPtr hwnd, int screenX, int screenY)
+    // {
+    //     try
+    //     {
+    //         if (SearchBoxHost.XamlRoot is not { } root) return false;
+    //         if (hwnd == IntPtr.Zero) return false;
 
-            // XAML 里量的都是 DIP,屏幕坐标是物理像素:先取客户区原点,再按缩放比换算。
-            var origin = default(NativeMethods.POINT);
-            if (!NativeMethods.ClientToScreen(hwnd, ref origin)) return false;
+    //         // XAML 里量的都是 DIP,屏幕坐标是物理像素:先取客户区原点,再按缩放比换算。
+    //         var origin = default(NativeMethods.POINT);
+    //         if (!NativeMethods.ClientToScreen(hwnd, ref origin)) return false;
 
-            var scale = root.RasterizationScale;
-            var local = SearchBoxHost.TransformToVisual(null)
-                .TransformPoint(new Windows.Foundation.Point(0, 0));
-            var left = origin.X + local.X * scale;
-            var top = origin.Y + local.Y * scale;
-            var right = left + SearchBoxHost.ActualWidth * scale;
-            var bottom = top + SearchBoxHost.ActualHeight * scale;
+    //         var scale = root.RasterizationScale;
+    //         var local = SearchBoxHost.TransformToVisual(null)
+    //             .TransformPoint(new Windows.Foundation.Point(0, 0));
+    //         var left = origin.X + local.X * scale;
+    //         var top = origin.Y + local.Y * scale;
+    //         var right = left + SearchBoxHost.ActualWidth * scale;
+    //         var bottom = top + SearchBoxHost.ActualHeight * scale;
 
-            return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
-        }
-        catch
-        {
-            // 还没布局 / 窗口在关闭:当作"不是搜索框",退回不激活的默认行为
-            return false;
-        }
-    }
+    //         return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
+    //     }
+    //     catch
+    //     {
+    //         // 还没布局 / 窗口在关闭:当作"不是搜索框",退回不激活的默认行为
+    //         return false;
+    //     }
+    // }
 
-    private void SearchBox_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox tb)
-        {
-            tb.ClearValue(TextBox.BorderBrushProperty);
-        }
-    }
+    // private void SearchBox_LostFocus(object sender, RoutedEventArgs e)
+    // {
+    //     if (sender is TextBox tb)
+    //     {
+    //         tb.ClearValue(TextBox.BorderBrushProperty);
+    //     }
+    // }
 }

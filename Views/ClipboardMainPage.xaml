@@ -12,9 +12,6 @@
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVis" />
     </Page.Resources>
-    <Page.KeyboardAccelerators>
-        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="SearchAccelerator_Invoked" />
-    </Page.KeyboardAccelerators>
     <Grid
         x:Name="RootGrid"
         AllowDrop="True"
@@ -50,7 +47,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <!-- 搜索框(自绘 Lucide 清除按钮与快捷键提示) -->
-                <Grid x:Name="SearchBoxHost" VerticalAlignment="Center" Margin="0,0,8,0">
+                <!-- <Grid x:Name="SearchBoxHost" VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBox
                         x:Name="SearchBox"
                         PlaceholderText="搜索历史 (Ctrl+F)"
@@ -61,14 +58,14 @@
                         Height="32"
                         VerticalAlignment="Center">
                         <TextBox.Resources>
-                            <!--
+                            
                               收掉 TextBox 模板自带的清除按钮(模板内 x:Name="DeleteButton",清晰图标 E894)。
                               它的样式定义在 DefaultTextBoxStyle 模板内部的 Grid.Resources 里(见 WinUI
                               generic.xaml),模板内的 {StaticResource DeleteButtonStyle} 只会在那里命中,
                               写在本处的同名样式永远轮不到,两个清除图标会一直并存。
                               改为把它实际消费的 ThemeResource 画刷全部置透明:资源查找会走到本字典,
                               与本项目在 Button.Resources 里覆盖 ButtonBackgroundPointerOver 同理。
-                            -->
+                           
                             <SolidColorBrush x:Key="TextControlButtonBackground" Color="Transparent" />
                             <SolidColorBrush x:Key="TextControlButtonBackgroundPointerOver" Color="Transparent" />
                             <SolidColorBrush x:Key="TextControlButtonBackgroundPressed" Color="Transparent" />
@@ -95,7 +92,7 @@
                         ToolTipService.ToolTip="清空搜索">
                         <Image x:Name="ClearSearchImage" Source="{x:Bind services:Lucide.X}" Width="12" Height="12" />
                     </Button>
-                </Grid>
+                </Grid> -->
                 <StackPanel x:Name="TopButtons" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <Button Command="{Binding ToggleMultiSelectCommand}" Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="4" ToolTipService.ToolTip="批量选择">
                         <Image Source="{x:Bind services:Lucide.ListChecks}" Width="16" Height="16" />
