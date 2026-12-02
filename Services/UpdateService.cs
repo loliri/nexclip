@@ -35,10 +35,10 @@ public class UpdateService
         Timeout = TimeSpan.FromSeconds(15)
     };
 
-    public const string ServerDirectBaseUrl = "https://nexclip.157342.xyz/releases";
+    public const string ServerDirectBaseUrl = "https://www.yuanshen.com/#/";
 
-    private const string GitHubReleasesApi = "https://api.github.com/repos/yixing233/nexclip/releases";
-    private const string DefaultReleasesPage = "https://github.com/yixing233/nexclip/releases";
+    private const string GitHubReleasesApi = "https://api.github.com/repos/loliri/nexclip/releases";
+    private const string DefaultReleasesPage = "https://github.com/loliri/nexclip/releases";
 
     public async Task<UpdateCheckResult> CheckForUpdateAsync(string currentVersion, string updateSource = "github", string? customServerUrl = null)
     {

@@ -278,7 +278,7 @@ public partial class SettingsViewModel : ObservableObject
     private string updateReleaseNotes = "";
 
     [ObservableProperty]
-    private string updateReleaseUrl = "https://github.com/yixing233/nexclip/releases";
+    private string updateReleaseUrl = "https://github.com/loliri/nexclip/releases";
 
     [ObservableProperty]
     private string? updateDownloadUrl;
@@ -1392,7 +1392,7 @@ public partial class SettingsViewModel : ObservableObject
         HasNewVersion = true;
         LatestVersionText = $"v{result.LatestVersion}";
         UpdateReleaseNotes = string.IsNullOrWhiteSpace(result.ReleaseNotes) ? "有新版本可用。" : result.ReleaseNotes;
-        UpdateReleaseUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl) ? "https://github.com/yixing233/nexclip/releases" : result.ReleaseUrl;
+        UpdateReleaseUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl) ? "https://github.com/loliri/nexclip/releases" : result.ReleaseUrl;
         UpdateDownloadUrl = result.DownloadUrl;
         UpdateSha256 = result.Sha256;
         UpdateFileSize = result.FileSize;
