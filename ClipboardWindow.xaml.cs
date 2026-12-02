@@ -100,6 +100,15 @@ public sealed partial class ClipboardWindow : Window
     /// <summary>子类化窗口过程读取:静默期间点击不激活窗口(WM_MOUSEACTIVATE → MA_NOACTIVATE)。</summary>
     private static volatile bool _suppressMouseActivate = true;
 
+    /// <summary>
+    /// 当前窗口实例。子类化过程是静态委托(不能捕获实例),点搜索框那条路要回到实例上切模式。
+    /// 本应用只有一个剪贴板窗口,不需要按 hwnd 做映射。
+    /// </summary>
+    private static ClipboardWindow? _current;
+
+    /// <summary>屏幕坐标是否落在搜索框上。由页面注入 —— 子类化过程是静态的,拿不到 XAML 树。</summary>
+    private static Func<IntPtr, int, int, bool>? _searchBoxHitTest;
+
     /// <summary>粘贴时回焦的硬超时:回焦只是"锦上添花",绝不允许它拖住粘贴。</summary>
     private const int FocusRestoreTimeoutMs = 800;
 
@@ -119,6 +128,11 @@ public sealed partial class ClipboardWindow : Window
         Title = "NexClip 剪贴板";
         SystemBackdrop = App.CreateBackdrop();
         DisableCaptionDoubleClick();
+        _current = this;
+        if (Content is Views.ClipboardMainPage hitTestPage)
+        {
+            _searchBoxHitTest = hitTestPage.IsScreenPointInSearchBox;
+        }
 
         // 静默浮窗的样式必须在构造期就位:窗口从不激活,Activated 事件不会触发,
         // 靠"激活时补样式"就永远补不上 —— 任务栏与 Alt-Tab 里会留下一个影子窗口。
@@ -299,9 +313,19 @@ public sealed partial class ClipboardWindow : Window
         if (msg == NativeMethods.WmNcLButtonDblClk) return IntPtr.Zero;
         // 点击不激活:静默浮窗里选条目、滚列表、点按钮都不该把前台抢过来。
         // 返回 MA_NOACTIVATE 之后鼠标消息照常送达(悬停/点击/拖拽都正常),只是窗口不被激活。
-        // 需要键盘输入的场景由 BeginTextInput 显式激活,不依赖这里。
+        //
+        // 唯一例外是搜索框:那是用户明确要打字。这里先清掉 WS_EX_NOACTIVATE,再返回 MA_ACTIVATE
+        // 让系统走它自己的激活流程 —— 焦点、输入队列、输入法上下文都由系统重建,
+        // 比事后再 AttachThreadInput 硬抢前台可靠得多(那条路在鼠标点击上下文里经常抢不到)。
         if (msg == NativeMethods.WmMouseActivate && _suppressMouseActivate)
         {
+            if (_current is { _silentShown: true } &&
+                NativeMethods.GetCursorPos(out var pt) &&
+                _searchBoxHitTest?.Invoke(hwnd, pt.X, pt.Y) == true)
+            {
+                _current.EnterInputModeByClick(hwnd);
+                return new IntPtr(NativeMethods.MaActivate);
+            }
             return new IntPtr(NativeMethods.MaNoActivate);
         }
         return NativeMethods.CallWindowProc(_origWndProc, hwnd, msg, wParam, lParam);
@@ -462,6 +486,34 @@ public sealed partial class ClipboardWindow : Window
         catch (Exception ex)
         {
             Log.Error("静默显示剪贴板窗口失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 用户在静默浮窗里点了搜索框:清掉 WS_EX_NOACTIVATE,把激活交给系统。
+    ///
+    /// <para>调用点在子类化过程里,紧跟 WM_MOUSEACTIVATE 返回 MA_ACTIVATE —— 系统随后会自己
+    /// 把窗口拉到前台、重建焦点与输入法上下文,不需要也不应该再 AttachThreadInput 插手。</para>
+    /// </summary>
+    private void EnterInputModeByClick(IntPtr hwnd)
+    {
+        try
+        {
+            _silentShown = false;
+            _suppressMouseActivate = false;
+            RemoveSilentHooks();
+            NativeMethods.ClearNoActivate(hwnd);
+            // 从这一刻起又回到"会失焦"的普通窗口,保护期照旧
+            _showGuardUntil = DateTime.UtcNow.AddMilliseconds(300);
+            // WM_ACTIVATE 还没到,此刻设焦点会被系统的激活流程覆盖;
+            // 排到队列末尾(低优先级),等激活真正完成再把焦点交给搜索框。
+            DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => TextInputRequested?.Invoke());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("点击搜索框转入输入模式失败", ex);
         }
     }
 
@@ -662,13 +714,24 @@ public sealed partial class ClipboardWindow : Window
                     : NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
             }
 
-            if (!ShouldSwallowInPickMode((VirtualKey)info.vkCode))
+            var key = (VirtualKey)info.vkCode;
+
+            // 用户开始打字 = 他要用的是键盘,不是这个浮窗:收起浮窗,并把这一下按键
+            // 原样放行给目标应用(吞掉的话用户刚敲的字符就丢了)。
+            // 带 Ctrl/Alt/Win 的组合不算(Ctrl+C、Alt+Tab 是目标应用的快捷键,不该关窗);
+            // 空格不算(拾取模式下空格是看大图);大图预览开着时按键归预览用。
+            if (!IsChordKey() && !IsViewerOpen && IsTypingKey(key))
+            {
+                DispatcherQueue.TryEnqueue(HideSilently);
+                return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+            }
+
+            if (!ShouldSwallowInPickMode(key))
             {
                 return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
             }
 
             _swallowedKeys.Add(info.vkCode);
-            var key = (VirtualKey)info.vkCode;
             DispatcherQueue.TryEnqueue(() => DispatchSilentKey(key));
             return new IntPtr(1);   // 吞掉:不再传给目标应用
         }
@@ -717,6 +780,30 @@ public sealed partial class ClipboardWindow : Window
         _ => false,
     };
 
+    /// <summary>Ctrl / Alt / Win 是否按着。Shift 不算 —— Shift+字母仍然是在打字(大写)。</summary>
+    private static bool IsChordKey() =>
+        NativeMethods.IsPhysicallyDown(0x11 /* VK_CONTROL */) ||
+        NativeMethods.IsPhysicallyDown(0x12 /* VK_MENU */) ||
+        NativeMethods.IsPhysicallyDown(0x5B /* VK_LWIN */) ||
+        NativeMethods.IsPhysicallyDown(0x5C /* VK_RWIN */);
+
+    /// <summary>
+    /// 这一颗键是不是"用户在打字/编辑文本"。是的话浮窗该让路:收起,按键放行。
+    /// 空格不算 —— 拾取模式下空格是"看大图"。
+    /// </summary>
+    private static bool IsTypingKey(VirtualKey key) => key switch
+    {
+        >= VirtualKey.Number0 and <= VirtualKey.Number9 => true,
+        >= VirtualKey.A and <= VirtualKey.Z => true,
+        >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => true,
+        // 编辑键:用户在目标应用里退格/删除/Tab 缩进,浮窗同样该让路
+        VirtualKey.Back or VirtualKey.Delete or VirtualKey.Tab => true,
+        (VirtualKey)186 or (VirtualKey)187 or (VirtualKey)188 or (VirtualKey)189
+            or (VirtualKey)190 or (VirtualKey)191 or (VirtualKey)192
+            or (VirtualKey)219 or (VirtualKey)220 or (VirtualKey)221 or (VirtualKey)222 => true,
+        _ => false,
+    };
+
     /// <summary>按键的实际处理(已在 UI 队列里执行,可以安全操作 XAML)。</summary>
     private void DispatchSilentKey(VirtualKey key)
     {
@@ -748,9 +835,12 @@ public sealed partial class ClipboardWindow : Window
         }
     }
 
+    /// <summary>
+    /// 按键是否按下。用 GetAsyncKeyState 的物理状态而不是线程键盘状态:
+    /// 钩子回调与消息队列之间差一拍,读线程状态会把 Ctrl+F 判成"没按 Ctrl"。
+    /// </summary>
     private static bool IsKeyDown(VirtualKey key) =>
-        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
-            & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        NativeMethods.IsPhysicallyDown((int)key);
 
     /// <summary>
     /// 前台窗口变化 → 相当于原来的 Deactivated:用户去别的应用了,浮窗就该收起。

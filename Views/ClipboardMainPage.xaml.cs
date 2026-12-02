@@ -1855,6 +1855,40 @@ public sealed partial class ClipboardMainPage : Page
         }
     }
 
+    /// <summary>
+    /// 屏幕坐标(物理像素)是否落在搜索框上。
+    ///
+    /// <para>窗口子类化过程用它判断"这一下点击是不是用户想打字":是的话就把窗口转成输入模式,
+    /// 否则保持不激活。子类化过程是静态委托、拿不到 XAML 树,所以由窗口构造时把本方法挂上去。</para>
+    /// </summary>
+    internal bool IsScreenPointInSearchBox(IntPtr hwnd, int screenX, int screenY)
+    {
+        try
+        {
+            if (SearchBoxHost.XamlRoot is not { } root) return false;
+            if (hwnd == IntPtr.Zero) return false;
+
+            // XAML 里量的都是 DIP,屏幕坐标是物理像素:先取客户区原点,再按缩放比换算。
+            var origin = default(NativeMethods.POINT);
+            if (!NativeMethods.ClientToScreen(hwnd, ref origin)) return false;
+
+            var scale = root.RasterizationScale;
+            var local = SearchBoxHost.TransformToVisual(null)
+                .TransformPoint(new Windows.Foundation.Point(0, 0));
+            var left = origin.X + local.X * scale;
+            var top = origin.Y + local.Y * scale;
+            var right = left + SearchBoxHost.ActualWidth * scale;
+            var bottom = top + SearchBoxHost.ActualHeight * scale;
+
+            return screenX >= left && screenX <= right && screenY >= top && screenY <= bottom;
+        }
+        catch
+        {
+            // 还没布局 / 窗口在关闭:当作"不是搜索框",退回不激活的默认行为
+            return false;
+        }
+    }
+
     private void SearchBox_LostFocus(object sender, RoutedEventArgs e)
     {
         if (sender is TextBox tb)

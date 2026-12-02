@@ -823,6 +823,7 @@ internal static class NativeMethods
     // ---- 静默浮窗:不激活显示 / 不激活点击 ----
     internal const int SwShowNoActivate = 4;          // SW_SHOWNOACTIVATE
     internal const uint WmMouseActivate = 0x0021;
+    internal const int MaActivate = 1;                // MA_ACTIVATE:正常激活窗口
     internal const int MaNoActivate = 3;              // MA_NOACTIVATE:点击不激活窗口
 
     // ---- 静默浮窗:低级键盘钩子(窗口不激活就收不到任何键盘消息) ----
@@ -922,6 +923,19 @@ internal static class NativeMethods
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     internal static extern bool GetCursorPos(out POINT point);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern short GetAsyncKeyState(int vKey);
+
+    /// <summary>
+    /// 按键当前是否物理按下。低级钩子回调里必须用这个,不能读本线程的键盘状态:
+    /// 钩子是在按键状态更新之后被调用的,而线程键盘状态要等消息进入队列才同步,
+    /// 两者在钩子上下文里经常差一拍(表现为 Ctrl+F 偶尔不认)。
+    /// </summary>
+    internal static bool IsPhysicallyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     internal struct POINT { public int X; public int Y; }
