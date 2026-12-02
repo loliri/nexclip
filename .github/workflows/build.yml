@@ -25,12 +25,12 @@ jobs:
         run: dotnet test NexClip.Tray.Tests/NexClip.Tray.Tests.csproj -c Release
 
       - name: 发布
-        run: dotnet publish NexClip.Desktop.csproj -c Release -p:Platform=x64
+        run: dotnet publish NexClip.Desktop.csproj -c Release -p:Platform=x64 -o publish
 
       - uses: actions/upload-artifact@v4
         with:
           name: NexClip-win-x64
-          path: bin/x64/Release/*/win-x64/publish/
+          path: publish/
 
   release:
     needs: build
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           zip="NexClip_${TAG}_x64.zip"
-          zip -qr "$zip" NexClip-win-x64
+          ( cd NexClip-win-x64 && zip -qr "../$zip" . )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$zip" --clobber
