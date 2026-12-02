@@ -51,11 +51,22 @@ public sealed partial class ClipboardMainPage : Page
                 UpdateTopmostIcon(win.IsTopmost);
                 // 呼出后聚焦列表:方向键候选 + 回车粘贴立即可用
                 win.Shown += FocusEntryList;
+                // 拾取模式里"用户要打字"的信号(点搜索框 / Ctrl+F / 打开改名弹窗)。
+                // 窗口此时已转入输入模式(真的拿到了焦点),这里把焦点交给搜索框,
+                // 输入法与光标才是正常的 —— 这也是不能用键盘钩子"转发打字"的原因。
+                win.TextInputRequested += () =>
+                {
+                    SearchBox.Focus(FocusState.Programmatic);
+                    SearchBox.SelectAll();
+                };
                 // 每次呼出时刷新置顶提示:用户在设置里改过置顶热键后提示随之更新
                 win.Shown += () => ToolTipService.SetToolTip(TopmostButton, BuildTopmostTooltip(win.IsTopmost));
             }
         };
         ActualThemeChanged += (_, _) => RefreshThemeIcons();
+        // 静默浮窗里点击搜索框:窗口默认不激活(点哪儿都不抢焦点),点搜索框是明确的"我要打字",
+        // 此时才把窗口转成激活态 —— 否则 TextBox 永远拿不到键盘与输入法。
+        SearchBox.PointerPressed += (_, _) => App.ClipboardWindow?.BeginTextInput();
         // 列表模板应用后挂接内部 ScrollViewer,跟踪滚动位置
         EntryList.Loaded += (_, _) => AttachScroller();
 
@@ -128,6 +139,8 @@ public sealed partial class ClipboardMainPage : Page
     /// <summary>清空剪贴板历史记录(始终保留收藏的条目)。</summary>
     private async void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
     {
+        // 弹窗要能按 Esc / 回车:拾取模式下窗口没激活,键盘到不了弹窗
+        App.ClipboardWindow?.BeginTextInput();
         var starredCount = App.Services.History.CountStarred();
         var panel = new StackPanel { Spacing = 6 };
         panel.Children.Add(new TextBlock
@@ -402,6 +415,9 @@ public sealed partial class ClipboardMainPage : Page
                 EntryList.SelectedIndex = 0;
             }
         }
+        // 拾取模式下窗口根本没被激活,这里塞焦点只会让 WinUI 去打一场必输的焦点争夺战,
+        // 还可能把窗口状态搅乱。选中项已经在上面设好,方向键/回车由钩子转发过来照常可用。
+        if (App.ClipboardWindow?.IsPickMode == true) return;
         EntryList.Focus(FocusState.Programmatic);
     }
 
@@ -1032,6 +1048,8 @@ public sealed partial class ClipboardMainPage : Page
 
         ViewerInfoText.Text = $"图片预览 · {vm.RelativeTime}";
         ImageViewerOverlay.Visibility = Visibility.Visible;
+        // 通知窗口:预览开着时 Ctrl+C / Ctrl+S / +/- 归预览用(拾取模式的钩子据此决定吞不吞)
+        if (App.ClipboardWindow is { } viewerWindow) viewerWindow.IsViewerOpen = true;
         ImageViewerOverlay.Focus(FocusState.Programmatic);
     }
 
@@ -1065,6 +1083,8 @@ public sealed partial class ClipboardMainPage : Page
 
         ViewerInfoText.Text = title;
         ImageViewerOverlay.Visibility = Visibility.Visible;
+        // 通知窗口:预览开着时 Ctrl+C / Ctrl+S / +/- 归预览用(拾取模式的钩子据此决定吞不吞)
+        if (App.ClipboardWindow is { } viewerWindow) viewerWindow.IsViewerOpen = true;
         ImageViewerOverlay.Focus(FocusState.Programmatic);
     }
 
@@ -1074,6 +1094,7 @@ public sealed partial class ClipboardMainPage : Page
     private void CloseImageViewer()
     {
         ImageViewerOverlay.Visibility = Visibility.Collapsed;
+        if (App.ClipboardWindow is { } viewerWindow) viewerWindow.IsViewerOpen = false;
         ViewerImage.Source = null;
         _currentViewerVm = null;
         _currentViewerImagePath = null;
@@ -1324,6 +1345,8 @@ public sealed partial class ClipboardMainPage : Page
     private async Task ShowEditDialogAsync(HistoryItemViewModel vm)
     {
         if (vm.IsImage) return;
+        // 弹窗要打字:拾取模式下窗口没激活,TextBox 收不到键盘与输入法 —— 先转入输入模式
+        App.ClipboardWindow?.BeginTextInput();
         var box = new TextBox
         {
             AcceptsReturn = true,
@@ -1365,6 +1388,8 @@ public sealed partial class ClipboardMainPage : Page
     /// <summary>为条目添加/修改备注弹窗。添加有效备注后自动收藏该条目。</summary>
     private async Task ShowRemarkDialogAsync(HistoryItemViewModel vm)
     {
+        // 同编辑弹窗:要打字就必须先让窗口真正拿到焦点
+        App.ClipboardWindow?.BeginTextInput();
         var box = new TextBox
         {
             Text = vm.Remark ?? "",
@@ -1512,6 +1537,119 @@ public sealed partial class ClipboardMainPage : Page
         // 上面直接改写了条目的 IsBatchSelected,绕过了 ViewModel 的批量选择入口,
         // 需显式刷新"已选 N"计数与批量按钮的可用状态。
         if (_history.IsMultiSelectMode) _history.NotifyBatchStateChanged();
+    }
+
+    /// <summary>
+    /// 静默浮窗(不抢焦点)期间的按键入口。
+    ///
+    /// <para>窗口以 WS_EX_NOACTIVATE 显示时收不到任何键盘消息,XAML 的 KeyDown/KeyboardAccelerator
+    /// 全部失效,按键由窗口的低级键盘钩子转发到这里。返回 true 表示已处理(钩子会吞掉该键,
+    /// 不再落到目标应用里)。</para>
+    ///
+    /// <para>不处理的一律返回 false 放行:用户在目标应用里正常打字不该被这个浮窗干扰。</para>
+    /// </summary>
+    internal bool TryHandleSilentKey(VirtualKey key, bool ctrl, bool shift)
+    {
+        // 大图预览是模态层:只认它自己的键,其余一并吞掉
+        // (窗口此时没有键盘焦点,漏给目标应用就是文档里多出换行/光标乱跑)
+        if (ImageViewerOverlay.Visibility == Visibility.Visible)
+        {
+            switch (key)
+            {
+                case VirtualKey.Escape or VirtualKey.Space:
+                    CloseImageViewer();
+                    break;
+                case VirtualKey.C when ctrl:
+                    CopyViewerImage_Click(this, new RoutedEventArgs());
+                    break;
+                case VirtualKey.S when ctrl:
+                    SaveViewerImage_Click(this, new RoutedEventArgs());
+                    break;
+                case VirtualKey.Add or (VirtualKey)187:
+                    ZoomIn_Click(this, new RoutedEventArgs());
+                    break;
+                case VirtualKey.Subtract or (VirtualKey)189:
+                    ZoomOut_Click(this, new RoutedEventArgs());
+                    break;
+            }
+            return true;
+        }
+
+        switch (key)
+        {
+            case VirtualKey.Up: return MoveSilentSelection(-1);
+            case VirtualKey.Down: return MoveSilentSelection(1);
+            case VirtualKey.PageUp: return MoveSilentSelection(-5);
+            case VirtualKey.PageDown: return MoveSilentSelection(5);
+            case VirtualKey.Home: return SelectSilentIndex(0);
+            case VirtualKey.End: return SelectSilentIndex(_history.Items.Count - 1);
+            case VirtualKey.Space:
+                // 空格看图。搜索框此时不可能有焦点(窗口没激活),不必像 OnPagePreviewKeyDown 那样让路。
+                // 不是图片也照样吞掉:否则这个空格会落到目标应用的文档里,凭空多出一个空格。
+                if (!_history.IsMultiSelectMode &&
+                    EntryList.SelectedItem is HistoryItemViewModel { IsImage: true } selectedImage)
+                {
+                    OpenImageViewer(selectedImage);
+                }
+                return true;
+            case VirtualKey.Enter:
+                // 回车同理必须吞掉:漏给目标应用就是文档里多一个换行。
+                // 批量模式下回车不粘贴(选择语义已由 Multiple 接管),但也不放行。
+                if (!_history.IsMultiSelectMode && EntryList.SelectedItem is HistoryItemViewModel vm)
+                {
+                    Log.Debug($"静默回车粘贴:id={vm.Item.Id}, plainText={shift}, type={vm.Item.Type}");
+                    _ = (App.ClipboardWindow?.PasteItemAsync(vm, plainText: shift) ?? Task.CompletedTask);
+                }
+                return true;
+        }
+
+        // Ctrl+1~9:快速粘贴前 9 项(与 OnPagePreviewKeyDown 的行为保持一致)
+        if (!ctrl || _history.IsMultiSelectMode) return false;
+        var index = key switch
+        {
+            VirtualKey.Number1 or VirtualKey.NumberPad1 => 0,
+            VirtualKey.Number2 or VirtualKey.NumberPad2 => 1,
+            VirtualKey.Number3 or VirtualKey.NumberPad3 => 2,
+            VirtualKey.Number4 or VirtualKey.NumberPad4 => 3,
+            VirtualKey.Number5 or VirtualKey.NumberPad5 => 4,
+            VirtualKey.Number6 or VirtualKey.NumberPad6 => 5,
+            VirtualKey.Number7 or VirtualKey.NumberPad7 => 6,
+            VirtualKey.Number8 or VirtualKey.NumberPad8 => 7,
+            VirtualKey.Number9 or VirtualKey.NumberPad9 => 8,
+            _ => -1,
+        };
+        if (index < 0 || index >= _history.Items.Count) return false;
+
+        var targetItem = _history.Items[index];
+        EntryList.SelectedItem = targetItem;
+        Log.Info($"静默触发 Ctrl+{(shift ? "Shift+" : "")}{index + 1}: 粘贴条目 id={targetItem.Item.Id}, plainText={shift}");
+        _ = (App.ClipboardWindow?.PasteItemAsync(targetItem, plainText: shift) ?? Task.CompletedTask);
+        return true;
+    }
+
+    /// <summary>静默模式下移动选中项(列表没有键盘焦点,方向键由窗口转发过来)。</summary>
+    private bool MoveSilentSelection(int delta)
+    {
+        if (_history.Items.Count == 0) return true;
+        // 批量模式下 SelectedIndex 是"勾选"而非光标,方向键不该顺手改勾选状态
+        if (_history.IsMultiSelectMode) return false;
+
+        var current = EntryList.SelectedIndex;
+        var next = current < 0
+            ? (delta > 0 ? 0 : _history.Items.Count - 1)
+            : Math.Clamp(current + delta, 0, _history.Items.Count - 1);
+        return SelectSilentIndex(next);
+    }
+
+    private bool SelectSilentIndex(int index)
+    {
+        if (_history.Items.Count == 0) return true;
+        if (_history.IsMultiSelectMode) return false;
+
+        index = Math.Clamp(index, 0, _history.Items.Count - 1);
+        EntryList.SelectedIndex = index;
+        EntryList.ScrollIntoView(EntryList.SelectedItem);
+        return true;
     }
 
     /// <summary>页面级快捷键拦截:为前 9 项历史记录提供 Ctrl+1~9 快速选定并直接粘贴(按住 Shift 为纯文本); 空格键快速预览/关闭大图。</summary>

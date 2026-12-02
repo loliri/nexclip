@@ -6,12 +6,23 @@ using NexClip.Desktop.Services;
 using System.Windows.Automation;
 using Windows.Foundation;
 using Windows.Graphics;
+// 只取 VirtualKey:直接 using Windows.System 会与 Microsoft.UI.Dispatching.DispatcherQueueTimer 撞名
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace NexClip.Desktop;
 
 /// <summary>
-/// 剪贴板主窗口:轻量工具窗——无标题栏/无窗口按钮/不占任务栏(WS_EX_TOOLWINDOW);
-/// 热键或托盘呼出;**点击外部(失焦)自动隐藏**;关闭 = 隐藏(除非应用退出)。
+/// 剪贴板主窗口:轻量工具窗——无标题栏/无窗口按钮/不占任务栏(WS_EX_TOOLWINDOW)。
+///
+/// <para><b>默认"静默浮窗"</b>:呼出时窗口以 WS_EX_NOACTIVATE + SW_SHOWNOACTIVATE 出现,
+/// 前台与键盘焦点始终留在目标应用身上。因此粘贴不需要隐藏窗口、不需要回焦,
+/// Ctrl+V 直接落到用户正在编辑的输入框里 —— 那条"隐藏→等 Windows 恢复焦点→注入"的
+/// 脆弱链路只在需要打字时才走。</para>
+///
+/// <para><b>代价</b>:不激活的窗口收不到任何键盘消息,所以拾取模式下的 Esc / 方向键 / 回车
+/// 由 WH_KEYBOARD_LL 截获后转给页面(见 <see cref="OnKeyboardHook"/>);
+/// 而"打字"这件事无法用钩子伪造(没有 WM_CHAR、没有 IME 组合、没有光标),
+/// 所以点搜索框、按 Ctrl+F、打开改名弹窗时会转入输入模式(<see cref="BeginTextInput"/>)再正常输入。</para>
 /// </summary>
 public sealed partial class ClipboardWindow : Window
 {
@@ -51,6 +62,44 @@ public sealed partial class ClipboardWindow : Window
 
     private bool _isPasting;
 
+    // ── 静默浮窗(不抢焦点)状态 ─────────────────────────────────────────
+    /// <summary>
+    /// 窗口当前以 WS_EX_NOACTIVATE 显示,焦点从未离开目标应用。
+    /// 这是默认呼出方式:目标窗口保持前台与输入焦点,注入的 Ctrl+V 直接落到它身上,
+    /// 不需要隐藏窗口、不需要回焦,也就没有"贴错窗口 / 输入法候选框跳到左上角"那一类问题。
+    /// </summary>
+    private bool _silentShown;
+
+    /// <summary>静默显示那一刻的前台窗口。用于区分"还是原来那个目标"和"用户已经换到别处"。</summary>
+    private IntPtr _silentForeground;
+
+    /// <summary>正在隐藏(防止 Hide 触发的可见性回调再次进入隐藏流程)。</summary>
+    private bool _hiding;
+
+    /// <summary>
+    /// 正在做模式切换(拾取 ↔ 输入)。切换过程中系统会补发一次 Deactivated,
+    /// 那不是"用户点了别处",不能据此关闭窗口。
+    /// </summary>
+    private bool _switchingMode;
+
+    private IntPtr _keyboardHook;
+    private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
+
+    /// <summary>
+    /// 拾取模式下"按下时被吞掉"的键。抬起时只有这些键才需要一并吞掉,
+    /// 否则会把用户在目标应用里正常按键的抬起也吃掉(比如按住 Shift 的尾巴)。
+    /// 钩子回调与 UI 都在同一线程,不需要加锁。
+    /// </summary>
+    private readonly HashSet<uint> _swallowedKeys = new();
+
+    private IntPtr _mouseHook;
+    private NativeMethods.LowLevelMouseProc? _mouseHookProc;
+    private IntPtr _foregroundHook;
+    private NativeMethods.WinEventDelegate? _foregroundHookProc;
+
+    /// <summary>子类化窗口过程读取:静默期间点击不激活窗口(WM_MOUSEACTIVATE → MA_NOACTIVATE)。</summary>
+    private static volatile bool _suppressMouseActivate = true;
+
     /// <summary>粘贴时回焦的硬超时:回焦只是"锦上添花",绝不允许它拖住粘贴。</summary>
     private const int FocusRestoreTimeoutMs = 800;
 
@@ -70,6 +119,11 @@ public sealed partial class ClipboardWindow : Window
         Title = "NexClip 剪贴板";
         SystemBackdrop = App.CreateBackdrop();
         DisableCaptionDoubleClick();
+
+        // 静默浮窗的样式必须在构造期就位:窗口从不激活,Activated 事件不会触发,
+        // 靠"激活时补样式"就永远补不上 —— 任务栏与 Alt-Tab 里会留下一个影子窗口。
+        ApplyToolWindowStyle();
+        NativeMethods.SetNoActivate(WinRT.Interop.WindowNative.GetWindowHandle(this));
 
         // 轻量工具窗:去掉系统标题栏与窗口按钮
         ExtendsContentIntoTitleBar = true;
@@ -105,6 +159,8 @@ public sealed partial class ClipboardWindow : Window
             ApplyToolWindowStyle();
             if (e.WindowActivationState == WindowActivationState.Deactivated && !App.IsExiting)
             {
+                // 模式切换(拾取→输入)本身会让系统补发一次 Deactivated,那不代表用户离开
+                if (_switchingMode) return;
                 if (DateTime.UtcNow < _showGuardUntil) return;
                 // 置顶时点击外部仅失去焦点,不自动隐藏;用户可继续浏览/操作条目。
                 if (IsTopmost) return;
@@ -125,6 +181,7 @@ public sealed partial class ClipboardWindow : Window
         // 关闭按钮 = 隐藏到托盘(退出流程除外);关闭/退出前记忆当前窗口尺寸
         AppWindow.Closing += (_, e) =>
         {
+            RemoveSilentHooks();
             PersistWindowSize();
             if (!App.IsExiting && App.Services.Settings.CloseToTray)
             {
@@ -234,12 +291,19 @@ public sealed partial class ClipboardWindow : Window
         });
     }
 
-    // ---- 禁用标题栏双击最大化(ExtendsContentIntoTitleBar 的系统默认行为) ----
-    // 子类化窗口过程吞掉 WM_NCLBUTTONDBLCLK;静态持有委托避免被 GC 回收。
+    // ---- 窗口子类化:禁用标题栏双击最大化 + 静默期间点击不激活 ----
+    // 静态持有委托避免被 GC 回收。
     private static IntPtr _origWndProc = IntPtr.Zero;
     private static readonly NativeMethods.WndProc NoDblClickWndProc = (hwnd, msg, wParam, lParam) =>
     {
         if (msg == NativeMethods.WmNcLButtonDblClk) return IntPtr.Zero;
+        // 点击不激活:静默浮窗里选条目、滚列表、点按钮都不该把前台抢过来。
+        // 返回 MA_NOACTIVATE 之后鼠标消息照常送达(悬停/点击/拖拽都正常),只是窗口不被激活。
+        // 需要键盘输入的场景由 BeginTextInput 显式激活,不依赖这里。
+        if (msg == NativeMethods.WmMouseActivate && _suppressMouseActivate)
+        {
+            return new IntPtr(NativeMethods.MaNoActivate);
+        }
         return NativeMethods.CallWindowProc(_origWndProc, hwnd, msg, wParam, lParam);
     };
 
@@ -324,6 +388,13 @@ public sealed partial class ClipboardWindow : Window
             if (App.IsExiting || IsTopmost) return;
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (!NativeMethods.IsWindowVisible(hwnd)) return;
+            // 静默浮窗永远不是前台,不能拿"前台是不是我"来判断;它只在这时被调用
+            // (复制直达浮窗关闭),此时收起是对的。
+            if (_silentShown)
+            {
+                HideSilently();
+                return;
+            }
             if (NativeMethods.GetForegroundWindow() == hwnd) return;
             _hidePending = true;
             EnsureHideTimer();
@@ -335,8 +406,442 @@ public sealed partial class ClipboardWindow : Window
         }
     }
 
+    // ══════════════════════════════════════════════════════════════════
+    //  静默浮窗:不抢焦点地显示 / 按键转发 / 不抢焦点地粘贴
+    // ══════════════════════════════════════════════════════════════════
+
+    /// <summary>用户要求打字(点击搜索框 / Ctrl+F / 打开改名弹窗)后触发:页面据此聚焦搜索框。</summary>
+    public event Action? TextInputRequested;
+
+    /// <summary>
+    /// 以"不抢焦点"的方式呼出窗口。
+    ///
+    /// <para>三步缺一不可:①显示前先加 WS_EX_NOACTIVATE(否则 Show 的那一瞬间会先激活一次);
+    /// ②用不激活的方式显示(AppWindow.Show(false) / SW_SHOWNOACTIVATE);
+    /// ③用 SWP_NOACTIVATE 调整 Z 序(不加的话 SetWindowPos 会顺手把窗口激活)。</para>
+    ///
+    /// <para>注意这里**不再**调用 Activate() / SetForegroundWindow() —— 那正是"抢焦点"的来源。</para>
+    /// </summary>
+    private void ShowSilently()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            _hideTimer?.Stop();
+            _hidePending = false;
+
+            ApplyToolWindowStyle();
+            NativeMethods.SetNoActivate(hwnd);
+            _suppressMouseActivate = true;
+
+            // 此刻前台仍是目标应用,抓到的就是真正的粘贴目标
+            CapturePasteTarget();
+            PositionAtShow();
+
+            try
+            {
+                AppWindow.Show(false);   // WinUI 自带的不激活显示
+            }
+            catch
+            {
+                // 老运行时没有该重载:退回普通显示,再用 SetWindowPos 压住激活
+                AppWindow.Show();
+            }
+            NativeMethods.SetWindowPos(
+                hwnd,
+                IsTopmost ? NativeMethods.HwndTopmost : NativeMethods.HwndTop,
+                0, 0, 0, 0,
+                NativeMethods.SwpNoSize | NativeMethods.SwpNoMove |
+                NativeMethods.SwpNoActivate | NativeMethods.SwpShowWindow);
+
+            _silentShown = true;
+            _silentForeground = NativeMethods.GetForegroundWindow();
+            InstallSilentHooks();
+            Shown?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("静默显示剪贴板窗口失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 转入"可输入"状态:清掉 WS_EX_NOACTIVATE,把前台与键盘焦点拿回来。
+    ///
+    /// <para>为什么必须真的激活而不是"把按键转发给 ViewModel":低级键盘钩子只拿得到 vkCode,
+    /// 没有 WM_CHAR、没有输入法组合、没有光标与选区 —— 中文输入法根本无从谈起。
+    /// 用户明确要打字时(点搜索框 / Ctrl+F / 打开改名弹窗),激活是唯一正确的做法。</para>
+    /// </summary>
+    public void BeginTextInput()
+    {
+        if (!_silentShown) return;   // 已经激活过,重复调用会把焦点来回抢
+        _switchingMode = true;
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            _silentShown = false;
+            _suppressMouseActivate = false;
+            RemoveSilentHooks();
+            NativeMethods.ClearNoActivate(hwnd);
+            NativeMethods.ShowWindow(hwnd, 5 /* SW_SHOW */);
+
+            // 这里多半是"窗口还不是前台"的上下文(Ctrl+F 是钩子转发的,鼠标点击则刚收到输入),
+            // 裸 SetForegroundWindow 会被前台锁定拒绝 —— 走带 AttachThreadInput 的激活,
+            // 仍失败再用空 Alt 那招兜底。
+            if (!NativeMethods.ActivateWindow(hwnd) && NativeMethods.GetForegroundWindow() != hwnd)
+            {
+                NativeMethods.ForceForeground(hwnd);
+            }
+            if (NativeMethods.GetForegroundWindow() != hwnd)
+            {
+                Log.Warn($"转入输入模式后仍未拿到前台 hwnd={hwnd}, fg={NativeMethods.GetForegroundWindow()}");
+            }
+
+            // 从这一刻起又回到"会失焦"的普通窗口,保护期照旧
+            _showGuardUntil = DateTime.UtcNow.AddMilliseconds(250);
+            TextInputRequested?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("切换为可输入状态失败", ex);
+        }
+        finally
+        {
+            _switchingMode = false;
+        }
+    }
+
+    /// <summary>收起静默浮窗:焦点从未离开目标应用,所以不需要任何回焦动作。</summary>
+    private void HideSilently()
+    {
+        if (_hiding) return;
+        _hiding = true;
+        try
+        {
+            RemoveSilentHooks();
+            _silentShown = false;
+            PersistWindowSize();
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            AppWindow.Hide();
+            NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("隐藏静默浮窗失败", ex);
+        }
+        finally
+        {
+            _hiding = false;
+        }
+    }
+
+    /// <summary>
+    /// 安装静默期间的两个监听:低级键盘钩子(窗口不激活就收不到键盘)与前台变化监听
+    /// (Deactivated 在不激活的窗口上永远不会触发)。
+    /// 两者都只在窗口可见且未激活时存在,避免常驻全局钩子拖慢系统输入。
+    /// </summary>
+    private void InstallSilentHooks()
+    {
+        try
+        {
+            if (_keyboardHook == IntPtr.Zero)
+            {
+                _keyboardHookProc = OnKeyboardHook;
+                _keyboardHook = NativeMethods.SetWindowsHookEx(
+                    NativeMethods.WhKeyboardLl, _keyboardHookProc,
+                    NativeMethods.GetModuleHandle(null), 0);
+                if (_keyboardHook == IntPtr.Zero)
+                {
+                    Log.Warn($"低级键盘钩子安装失败(win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()})," +
+                             "静默模式下方向键/回车不可用,需按 Ctrl+F 转为普通窗口");
+                }
+            }
+
+            if (_foregroundHook == IntPtr.Zero)
+            {
+                _foregroundHookProc = OnForegroundChanged;
+                _foregroundHook = NativeMethods.SetWinEventHook(
+                    NativeMethods.EventSystemForeground, NativeMethods.EventSystemForeground,
+                    IntPtr.Zero, _foregroundHookProc, 0, 0,
+                    NativeMethods.WineventOutofcontext);
+                if (_foregroundHook == IntPtr.Zero)
+                {
+                    Log.Warn("前台变化监听安装失败,静默浮窗不会自动收起");
+                }
+            }
+
+            if (_mouseHook == IntPtr.Zero)
+            {
+                _mouseHookProc = OnMouseHook;
+                _mouseHook = NativeMethods.SetWindowsHookEx(
+                    NativeMethods.WhMouseLl, _mouseHookProc,
+                    NativeMethods.GetModuleHandle(null), 0);
+                if (_mouseHook == IntPtr.Zero)
+                {
+                    Log.Warn($"低级鼠标钩子安装失败(win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()})," +
+                             "点击窗口外不会收起浮窗");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("安装静默浮窗监听失败", ex);
+        }
+    }
+
+    private void RemoveSilentHooks()
+    {
+        try
+        {
+            if (_keyboardHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWindowsHookEx(_keyboardHook);
+                _keyboardHook = IntPtr.Zero;
+                _keyboardHookProc = null;
+            }
+            // 收起时清空:残留的记录会让下次显示后的第一颗 KEYUP 被无故吞掉
+            _swallowedKeys.Clear();
+            if (_foregroundHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWinEvent(_foregroundHook);
+                _foregroundHook = IntPtr.Zero;
+                _foregroundHookProc = null;
+            }
+            if (_mouseHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWindowsHookEx(_mouseHook);
+                _mouseHook = IntPtr.Zero;
+                _mouseHookProc = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("卸载静默浮窗监听失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 低级键盘钩子:只在静默(未激活)期间工作。
+    ///
+    /// <para><b>回调里只做判断,绝不做活</b>:低级钩子超过 LowLevelHooksTimeout(默认 300ms)
+    /// 不返回就会被系统静默摘掉,表现是"用着用着快捷键就失灵了"。所以这里只读 vkCode、
+    /// 判一下该不该吞,真正处理(XAML 选中、滚动、写剪贴板)全部丢回 UI 队列。</para>
+    ///
+    /// <para>规则:①自己关心的按下与抬起**都吞**(返回 1),只吞按下会漏一个孤立 KEYUP 给目标应用;
+    /// ②不关心的原样放行,用户在目标应用里打字不受影响;③注入来的按键(LlkhfInjected)绝不截获,
+    /// 否则我们自己 SendInput 的 Ctrl+V 会绕回来再触发一次粘贴。</para>
+    /// </summary>
+    private IntPtr OnKeyboardHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode < 0)
+        {
+            return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+        }
+
+        var message = (int)wParam;
+        var isDown = message is NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown;
+        var isUp = message is NativeMethods.WmKeyUp or NativeMethods.WmSysKeyUp;
+        if ((!isDown && !isUp) || !_silentShown)
+        {
+            return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+        }
+
+        try
+        {
+            var info = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
+            if ((info.flags & NativeMethods.LlkhfInjected) != 0)
+            {
+                return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+            }
+
+            // 抬起:只有"按下时吞过"的那一颗才吞,别把用户正常按键的抬起也吃掉
+            if (isUp)
+            {
+                return _swallowedKeys.Remove(info.vkCode)
+                    ? new IntPtr(1)
+                    : NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+            }
+
+            if (!ShouldSwallowInPickMode((VirtualKey)info.vkCode))
+            {
+                return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+            }
+
+            _swallowedKeys.Add(info.vkCode);
+            var key = (VirtualKey)info.vkCode;
+            DispatcherQueue.TryEnqueue(() => DispatchSilentKey(key));
+            return new IntPtr(1);   // 吞掉:不再传给目标应用
+        }
+        catch (Exception ex)
+        {
+            Log.Error("静默键盘钩子处理失败", ex);
+        }
+
+        return NativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    /// <summary>大图预览是否开着(由页面在开/关时同步过来)。钩子据此决定要不要吞 Ctrl+C 这类键。</summary>
+    public bool IsViewerOpen { get; set; }
+
+    /// <summary>
+    /// 拾取模式下要不要吞这个键。**纯判断,不碰任何 XAML**。
+    /// 只覆盖确实由本窗口消费的键:方向键/翻页/首尾、空格(看图)、回车(粘贴)、Esc、Ctrl+F、Ctrl+1~9。
+    /// </summary>
+    private bool ShouldSwallowInPickMode(VirtualKey key)
+    {
+        var ctrl = IsKeyDown(VirtualKey.Control);
+        if (ctrl)
+        {
+            // Ctrl+F 搜索、Ctrl+1~9 快速粘贴;大图预览开着时再接管 Ctrl+C / Ctrl+S
+            if (key == VirtualKey.F || IsDigitKey(key)) return true;
+            return IsViewerOpen && key is VirtualKey.C or VirtualKey.S;
+        }
+
+        // 大图预览开着时 +/- 是缩放
+        if (IsViewerOpen && key is VirtualKey.Add or VirtualKey.Subtract
+            or (VirtualKey)187 or (VirtualKey)189)
+        {
+            return true;
+        }
+
+        return key is VirtualKey.Up or VirtualKey.Down
+            or VirtualKey.PageUp or VirtualKey.PageDown
+            or VirtualKey.Home or VirtualKey.End
+            or VirtualKey.Space or VirtualKey.Enter or VirtualKey.Escape;
+    }
+
+    private static bool IsDigitKey(VirtualKey key) => key switch
+    {
+        >= VirtualKey.Number1 and <= VirtualKey.Number9 => true,
+        >= VirtualKey.NumberPad1 and <= VirtualKey.NumberPad9 => true,
+        _ => false,
+    };
+
+    /// <summary>按键的实际处理(已在 UI 队列里执行,可以安全操作 XAML)。</summary>
+    private void DispatchSilentKey(VirtualKey key)
+    {
+        if (!_silentShown) return;   // 排队期间窗口已经收起了
+        try
+        {
+            var ctrl = IsKeyDown(VirtualKey.Control);
+            var shift = IsKeyDown(VirtualKey.Shift);
+
+            // 页面先处理:大图预览(Esc 关图)、上下/翻页、空格看图、回车粘贴、Ctrl+数字
+            if (MainPage is { } page && page.TryHandleSilentKey(key, ctrl, shift)) return;
+
+            // Ctrl+F:明确要搜索 → 转入输入模式(激活 + 聚焦搜索框)
+            if (ctrl && key == VirtualKey.F)
+            {
+                BeginTextInput();
+                return;
+            }
+
+            // Esc:页面没接手(没开大图) → 收起浮窗
+            if (key == VirtualKey.Escape)
+            {
+                HideSilently();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("静默按键处理失败", ex);
+        }
+    }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+            & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+
+    /// <summary>
+    /// 前台窗口变化 → 相当于原来的 Deactivated:用户去别的应用了,浮窗就该收起。
+    ///
+    /// <para>WS_EX_NOACTIVATE 的窗口永远不会收到 Deactivated,只能靠这个监听补上。
+    /// 判定要点:只认"前台换成了一个不是我们的窗口";自己进程的窗口(设置页、复制直达浮窗)
+    /// 不算用户离开,置顶模式下更是永不自动收起。</para>
+    /// </summary>
+    private void OnForegroundChanged(
+        IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+    {
+        if (!_silentShown || _hiding || App.IsExiting) return;
+        try
+        {
+            var foreground = NativeMethods.GetForegroundWindow();
+            if (foreground == IntPtr.Zero) return;
+            // 前台没变(还是呼出时那个目标窗口)
+            if (NativeMethods.IsSameRootWindow(foreground, _silentForeground)) return;
+            // 换成了自己进程的窗口(设置页/复制直达浮窗/托盘菜单)
+            if (IsOwnProcessWindow(foreground)) return;
+            if (IsFocusTakenByLinkToast()) return;
+            if (IsTopmost) return;   // 用户要求常驻,不自动收起
+
+            HideSilently();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("前台变化处理失败", ex);
+        }
+    }
+
+    private static bool IsOwnProcessWindow(IntPtr hwnd)
+    {
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
+
+    /// <summary>
+    /// 低级鼠标钩子:点窗口外收起浮窗。
+    ///
+    /// <para>为什么前台监听不够:用户点回**同一个**目标窗口时前台根本没变,
+    /// 收不到任何 EVENT_SYSTEM_FOREGROUND —— 但用户的本意就是"不用了,收起吧"。
+    /// 鼠标钩子按坐标判断,能覆盖这种情况。</para>
+    ///
+    /// <para>点在自己窗口上(包括自家弹出层)一律放过;这一下点击**不吞**,
+    /// 收起之后它照常落到下面的目标应用上。</para>
+    /// </summary>
+    private IntPtr OnMouseHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode < 0 || !_silentShown || _hiding || IsTopmost)
+        {
+            return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+        var message = (int)wParam;
+        if (message is not (NativeMethods.WmLButtonDown or NativeMethods.WmRButtonDown or NativeMethods.WmMButtonDown))
+        {
+            return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+        try
+        {
+            var info = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
+            var hit = NativeMethods.WindowFromPoint(info.pt);
+            if (hit != IntPtr.Zero)
+            {
+                // 点在自家窗口或自家弹出层(右键菜单、大图预览)上:不算"点外面"
+                var root = NativeMethods.GetRootWindow(hit);
+                if (root != IntPtr.Zero && IsOwnProcessWindow(root)) 
+                {
+                    return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+                }
+            }
+            HideSilently();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("静默鼠标钩子处理失败", ex);
+        }
+
+        return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
     /// <summary>当前是否置顶(始终在最前)。</summary>
     public bool IsTopmost { get; private set; }
+
+    /// <summary>
+    /// 当前是否处于拾取模式:窗口带 WS_EX_NOACTIVATE 显示,从未被激活,
+    /// 只有鼠标点击可用(键盘由低级钩子转发)。此时不要去抢 XAML 焦点。
+    /// </summary>
+    public bool IsPickMode => _silentShown;
 
     /// <summary>置顶状态变化(on 置顶 / off 取消)。</summary>
     public event Action<bool>? TopmostChanged;
@@ -348,12 +853,13 @@ public sealed partial class ClipboardWindow : Window
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var topmost = !IsTopmost;
-            // 置顶需要改变 Z 序:不能传 SWP_NOZORDER(0x0004)
+            // 置顶需要改变 Z 序:不能传 SWP_NOZORDER(0x0004)。
+            // SWP_NOACTIVATE 必须带上 —— 静默浮窗里切置顶不该顺手把前台抢过来。
             NativeMethods.SetWindowPos(
                 hwnd,
                 topmost ? NativeMethods.HwndTopmost : NativeMethods.HwndNotTopmost,
                 0, 0, 0, 0,
-                0x0001 /* SWP_NOSIZE */ | 0x0002 /* SWP_NOMOVE */);
+                0x0001 /* SWP_NOSIZE */ | 0x0002 /* SWP_NOMOVE */ | NativeMethods.SwpNoActivate);
             IsTopmost = topmost;
             TopmostChanged?.Invoke(topmost);
         }
@@ -363,7 +869,12 @@ public sealed partial class ClipboardWindow : Window
         }
     }
 
-    /// <summary>切换显示/隐藏(托盘左键/双击/热键):取消挂起的失焦隐藏,再按当前状态切换。</summary>
+    /// <summary>
+    /// 切换显示/隐藏(托盘左键/双击/热键):取消挂起的失焦隐藏,再按当前状态切换。
+    ///
+    /// <para>呼出一律走 <see cref="ShowSilently"/>(不抢焦点)。判断"该收还是该开"也不能再用
+    /// "我是不是前台" —— 静默浮窗从来不是前台,那样写会导致热键永远只能开不能关。</para>
+    /// </summary>
     public void ToggleVisibility()
     {
         var hidePending = _hidePending;
@@ -375,38 +886,29 @@ public sealed partial class ClipboardWindow : Window
             var isVisible = NativeMethods.IsWindowVisible(hwnd);
             var isForeground = NativeMethods.GetForegroundWindow() == hwnd;
 
-            // 只有当窗口已可见且处于当前前台获得焦点时，按热键才是“收起/隐藏”；
-            // 若窗口已隐藏、或处于失焦/待隐藏/后台状态，按热键一律直接“呼出并激活”。
-            var shouldShow = !isVisible || !isForeground || hidePending;
+            // 可见且(静默浮窗 / 已激活并占据前台) → 这次热键是"收起";
+            // 已隐藏、待隐藏、或可见但被别的窗口压到后台 → "呼出"。
+            var shouldShow = !isVisible || hidePending || (!_silentShown && !isForeground);
             if (!shouldShow)
             {
-                PersistWindowSize();
-                AppWindow.Hide();
-                NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
-                // 热键/托盘切换隐藏:把焦点还给呼出前的窗口与输入框,避免聚焦状态丢失
-                // (窗口已隐藏,不阻塞 UI 线程等自然恢复)
-                _ = RestorePreviousFocusAsync();
+                if (_silentShown)
+                {
+                    // 焦点从未离开目标应用,收起不需要回焦
+                    HideSilently();
+                }
+                else
+                {
+                    PersistWindowSize();
+                    AppWindow.Hide();
+                    NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+                    // 热键/托盘切换隐藏:把焦点还给呼出前的窗口与输入框,避免聚焦状态丢失
+                    // (窗口已隐藏,不阻塞 UI 线程等自然恢复)
+                    _ = RestorePreviousFocusAsync();
+                }
             }
             else
             {
-                // 显示保护期:窗口从隐藏恢复时会有瞬时焦点竞争,忽略随后极短时间内的假 Deactivated (150ms 足够)
-                _showGuardUntil = DateTime.UtcNow.AddMilliseconds(150);
-                CapturePasteTarget();
-                PositionAtShow();
-                AppWindow.Show();
-                Activate();
-                // 热键/托盘回调上下文里 Activate 可能被"前台锁定"拒绝;
-                // 此处强制置顶前台(无按键注入,避免 Alt 模拟破坏 Chromium 页面焦点)。
-                if (NativeMethods.GetForegroundWindow() != hwnd)
-                {
-                    NativeMethods.ShowWindow(hwnd, 5 /* SW_SHOW */);
-                    NativeMethods.SetForegroundWindow(hwnd);
-                    if (NativeMethods.GetForegroundWindow() != hwnd)
-                    {
-                        NativeMethods.ForceForeground(hwnd);
-                    }
-                }
-                Shown?.Invoke();
+                ShowSilently();
             }
         }
         catch (Exception ex)
@@ -415,31 +917,10 @@ public sealed partial class ClipboardWindow : Window
         }
     }
 
-    /// <summary>显式显示并激活剪贴板窗口(如应用启动/二次启动/唤醒时)。</summary>
+    /// <summary>显式显示剪贴板窗口(应用启动/二次启动/唤醒时)。同样不抢焦点。</summary>
     public void ShowWindow()
     {
-        _hideTimer?.Stop();
-        _hidePending = false;
-        try
-        {
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            _showGuardUntil = DateTime.UtcNow.AddMilliseconds(150);
-            CapturePasteTarget();
-            PositionAtShow();
-            AppWindow.Show();
-            Activate();
-            NativeMethods.ShowWindow(hwnd, 5 /* SW_SHOW */);
-            NativeMethods.SetForegroundWindow(hwnd);
-            if (NativeMethods.GetForegroundWindow() != hwnd)
-            {
-                NativeMethods.ForceForeground(hwnd);
-            }
-            Shown?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            Log.Error("显示剪贴板窗口失败", ex);
-        }
+        ShowSilently();
     }
 
     private Views.ClipboardMainPage? MainPage => Content as Views.ClipboardMainPage;
@@ -851,6 +1332,13 @@ public sealed partial class ClipboardWindow : Window
             }
             Log.Debug($"粘贴:写剪贴板完成 {Environment.TickCount64 - writeStarted}ms");
 
+            // 静默浮窗:焦点一直在目标应用身上,直接注入即可,不必隐藏也不必回焦
+            if (_silentShown)
+            {
+                await PasteSilentlyAsync(target, focus, $"id={vm.Item.Id}");
+                return;
+            }
+
             await HideAndInjectPasteAsync(target, focus, automationFocus, $"id={vm.Item.Id}");
         }
         catch (Exception ex)
@@ -907,6 +1395,11 @@ public sealed partial class ClipboardWindow : Window
                 NotifyClipboardUnavailable();
                 return;
             }
+            if (_silentShown)
+            {
+                await PasteSilentlyAsync(target, focus, $"merged({text.Length}字符)");
+                return;
+            }
             await HideAndInjectPasteAsync(target, focus, automationFocus, $"merged({text.Length}字符)");
         }
         catch (Exception ex)
@@ -917,6 +1410,63 @@ public sealed partial class ClipboardWindow : Window
         {
             _isPasting = false;
         }
+    }
+
+    /// <summary>
+    /// 静默模式粘贴:窗口从未抢走焦点,所以**不需要隐藏、不需要等前台恢复、不需要回焦**。
+    ///
+    /// <para>顺序:调用方已写好剪贴板 → 确认目标仍是前台 → 优先 WM_PASTE 直达 →
+    /// 否则等修饰键松开后 SendInput → 收起浮窗。热键还按着的修饰键(Alt/Ctrl)必须等它松开,
+    /// 否则发出去的会是 Ctrl+Alt+V 之类的组合键。</para>
+    /// </summary>
+    private async Task<bool> PasteSilentlyAsync(IntPtr target, IntPtr focus, string context)
+    {
+        if (target == IntPtr.Zero || !NativeMethods.IsWindow(target))
+        {
+            Log.Warn($"粘贴:呼出前窗口已失效 target={target} ({context})");
+            if (!IsTopmost) HideSilently();
+            return false;
+        }
+
+        // 浮窗显示期间用户可能点了别处,前台已经换人 —— 此时注入会把内容贴进另一个窗口。
+        // 这是静默模式唯一需要守卫的地方(旧路径靠"隐藏后前台自然恢复"隐式保证了这一点)。
+        var foreground = NativeMethods.GetForegroundWindow();
+        if (!NativeMethods.IsSameRootWindow(foreground, target))
+        {
+            Log.Warn($"粘贴:前台已不是呼出时的目标,取消注入 target={target}, fg={foreground} ({context})");
+            if (!IsTopmost) HideSilently();
+            return false;
+        }
+
+        // 标准编辑控件:WM_PASTE 直达,不依赖前台、不受修饰键影响,成功率最高。
+        // 焦点在拾取模式下从未离开目标窗口,所以这里实时查询比用呼出时的快照更准
+        // (用户可能在浮窗显示期间用鼠标点过目标窗口里的另一个输入框)。
+        var control = NativeMethods.GetFocusedControlOf(target);
+        if (control == IntPtr.Zero) control = focus;
+        if (control != IntPtr.Zero && control != target &&
+            NativeMethods.IsPasteMessageTarget(control) &&
+            NativeMethods.TryPasteViaMessage(control))
+        {
+            Log.Debug($"粘贴:静默 WM_PASTE 直达(窗口未隐藏/焦点未动) control={control}, {context}");
+            if (!IsTopmost) HideSilently();
+            return true;
+        }
+
+        var modifiersReleased = await NativeMethods.WaitForModifiersReleasedAsync(ModifierReleaseTimeoutMs);
+        if (!modifiersReleased)
+        {
+            Log.Warn($"粘贴:等待修饰键释放超时({ModifierReleaseTimeoutMs}ms),仍继续注入 ({context})");
+        }
+
+        var injected = App.Services.Settings.PasteKey == "ShiftInsert"
+            ? NativeMethods.SendInputShiftInsert()
+            : NativeMethods.SendInputCtrlV();
+
+        Log.Debug($"粘贴:静默 SendInput(窗口未隐藏/未回焦) injected={injected}, " +
+                  $"modifiersReleased={modifiersReleased}, {context}");
+
+        if (!IsTopmost) HideSilently();
+        return injected;
     }
 
     /// <summary>

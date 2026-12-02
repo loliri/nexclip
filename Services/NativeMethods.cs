@@ -820,6 +820,84 @@ internal static class NativeMethods
         SetWindowLongPtr(hwnd, GwlExStyle, ex & ~WsExNoActivate);
     }
 
+    // ---- 静默浮窗:不激活显示 / 不激活点击 ----
+    internal const int SwShowNoActivate = 4;          // SW_SHOWNOACTIVATE
+    internal const uint WmMouseActivate = 0x0021;
+    internal const int MaNoActivate = 3;              // MA_NOACTIVATE:点击不激活窗口
+
+    // ---- 静默浮窗:低级键盘钩子(窗口不激活就收不到任何键盘消息) ----
+    internal const int WhKeyboardLl = 13;
+    internal const int WmKeyDown = 0x0100;
+    internal const int WmKeyUp = 0x0101;
+    internal const int WmSysKeyDown = 0x0104;
+    internal const int WmSysKeyUp = 0x0105;
+    /// <summary>该按键事件由 SendInput/keybd_event 注入 —— 我们自己补发的那一下不能再截获一次。</summary>
+    internal const uint LlkhfInjected = 0x10;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    internal delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowsHookExW")]
+    internal static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern IntPtr GetModuleHandle(string? moduleName);
+
+    // ---- 静默浮窗:低级鼠标钩子(点窗口外收起;前台监听抓不到"点回同一个窗口") ----
+    internal const int WhMouseLl = 14;
+    internal const int WmLButtonDown = 0x0201;
+    internal const int WmRButtonDown = 0x0204;
+    internal const int WmMButtonDown = 0x0207;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MSLLHOOKSTRUCT
+    {
+        public POINT pt;
+        public uint mouseData;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    internal delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowsHookExW")]
+    internal static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr WindowFromPoint(POINT point);
+
+    // ---- 静默浮窗:前台窗口变化监听(替代 Deactivated 自动隐藏) ----
+    internal const uint EventSystemForeground = 0x0003;
+    internal const uint WineventOutofcontext = 0x0000;
+
+    internal delegate void WinEventDelegate(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
+        int idObject, int idChild, uint idEventThread, uint ms);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr SetWinEventHook(
+        uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate pfnWinEventProc,
+        uint idProcess, uint idThread, uint flags);
+
+    [DllImport("user32.dll")]
+    internal static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
     // ---- 窗口过程子类化(禁用标题栏双击最大化) ----
     internal const int GwlWndproc = -4;
     internal const uint WmNcLButtonDblClk = 0x00A3;
