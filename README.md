@@ -1,6 +1,6 @@
 # NexClip Windows 桌面端
 
-NexClip Windows 桌面端基于 WinUI 3 (Windows App SDK) 与 .NET 9 打造，深度融合 Windows 11 Fluent Design 与 Mica 材质。
+NexClip Windows 桌面端基于 WinUI 3 (Windows App SDK) 与 .NET 打造，深度融合 Windows 11 Fluent Design 与 Mica 材质。
 
 ---
 
@@ -25,7 +25,7 @@ NexClip Windows 桌面端基于 WinUI 3 (Windows App SDK) 与 .NET 9 打造，�
 
 ### 环境要求
 - Windows 10 (1809+) 或 Windows 11
-- .NET 9.0 SDK
+- .NET SDK
 - Visual Studio 2022 (包含 ".NET 桌面开发" 及 "通用 Windows 平台开发" 工作负荷)
 
 ### 编译指令
@@ -43,7 +43,7 @@ dotnet publish NexClip.Desktop.csproj -c Release -r win-x64 --self-contained fal
 ## 安装器与运行环境依赖
 
 安装器为 Native AOT 单文件程序（`NexClip.Installer.Native`），启动时并行检测并按需自动下载安装三项运行环境依赖：
-Visual C++ x64 运行库、.NET 9 Desktop Runtime、Windows App SDK 1.8 Runtime（框架包 + Main 包）。
+Visual C++ x64 运行库、.NET Desktop Runtime、Windows App SDK 1.8 Runtime（框架包 + Main 包）。
 
 - 固定下载地址、SHA-256 与体积集中在 `installer/setup-dependencies.json` 维护，作为嵌入资源随安装器打包。
 - `build-installer.ps1` 打包前调用 `installer/resolve-setup-dependencies.ps1` 校验域名白名单、哈希格式与 Windows App SDK 版本一致性。

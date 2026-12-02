@@ -352,7 +352,7 @@ public sealed partial class SettingsPage : Page
     {
         try
         {
-            var info = $"NexClip {_vm.VersionText} | 框架: WinUI 3 / .NET 9 | 服务端: NexClip Server (node) | 数据位置: {_vm.ConfiguredStorageDir} | 项目: github.com/yixing233/nexclip";
+            var info = $"NexClip {_vm.VersionText} | 框架: WinUI 3 / .NET | 服务端: NexClip Server (node) | 数据位置: {_vm.ConfiguredStorageDir} | 项目: github.com/yixing233/nexclip";
             _ = CopyVersionInfoAsync(info);
         }
         catch (Exception ex)

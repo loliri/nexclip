@@ -1331,7 +1331,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="框架" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                         <StackPanel Grid.Column="1" Spacing="2">
-                                            <TextBlock Text="WinUI 3 · .NET 9" FontSize="13" TextWrapping="Wrap" />
+                                            <TextBlock Text="WinUI 3 · .NET" FontSize="13" TextWrapping="Wrap" />
                                             <TextBlock Text="自包含 x64 桌面应用" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Grid>

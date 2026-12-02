@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>NexClip.Desktop</RootNamespace>
     <AssemblyName>NexClip</AssemblyName>
@@ -15,10 +15,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>20261112.01</Version>
-    <AssemblyVersion>2026.11.12.1</AssemblyVersion>
-    <FileVersion>2026.11.12.1</FileVersion>
-    <InformationalVersion>20261112.01</InformationalVersion>
+    <Version>20261130.01</Version>
+    <AssemblyVersion>2026.11.30.1</AssemblyVersion>
+    <FileVersion>2026.11.30.1</FileVersion>
+    <InformationalVersion>20261130.01</InformationalVersion>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <SatelliteResourceLanguages>zh-Hans;zh-CN;en-US;en</SatelliteResourceLanguages>
@@ -26,8 +26,8 @@
          降低驻留内存改用 System.GC.ConserveMemory(见下方 RuntimeHostConfigurationOption) -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
-    <DefaultItemExcludes>$(DefaultItemExcludes);tmp\**;backup\**;server\**;server-node\**;android\**;web\**;syncclipboard-client\**;NexClip.Installer.Native\**;NexClip.Installer.Native.Tests\**</DefaultItemExcludes>
+	<!-- <WindowsSdkPackageVersion>0</WindowsSdkPackageVersion> -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tmp\**;backup\**;server\**;server-node\**;android\**;web\**;syncclipboard-client\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- 内存节约模式:让 GC 更积极地归还已提交内存,常驻托盘场景下显著降低驻留内存(0-9,5 为均衡值) -->

@@ -6,7 +6,7 @@
 
 **Architecture:** 将依赖定义、检测策略、下载校验、安装进程策略从 GDI 窗口中分离到 `Services`，窗口只维护可视状态并调用同一条依赖执行管线。下载使用安全的单流临时文件和重试策略，安装完成后以目标机实际状态复检；所有进度先写目标值，再由 60 FPS 定时器平滑显示。
 
-**Tech Stack:** .NET 9、Win32/GDI+、Native AOT、HttpClient、Windows Registry、WinTrust、xUnit
+**Tech Stack:** .NET、Win32/GDI+、Native AOT、HttpClient、Windows Registry、WinTrust、xUnit
 
 ---
 
@@ -21,7 +21,7 @@
 
 - [x] **Step 1: 写退出码、重试、运行时目录、版本和磁盘空间策略测试**
 
-测试覆盖 `0/1638/1641/3010`，指数退避，稳定版 `.NET 9` 目录，同时存在 Core/Desktop 框架，Windows App Runtime 版本，以及带依赖下载余量的空间计算。
+测试覆盖 `0/1638/1641/3010`，指数退避，稳定版 `.NET` 目录，同时存在 Core/Desktop 框架，Windows App Runtime 版本，以及带依赖下载余量的空间计算。
 
 - [x] **Step 2: 运行测试并确认因类型缺失而失败**
 
@@ -48,7 +48,7 @@ Expected: PASS。
 
 - [x] **Step 1: 增加下载异常分类与双框架检测测试**
 
-覆盖无状态网络错误、HTTP 408/429/5xx 可重试、HTTP 404 不重试；只有 `Microsoft.NETCore.App` 与 `Microsoft.WindowsDesktop.App` 都满足 `9.0.0` 时 `.NET 9` 才通过。
+覆盖无状态网络错误、HTTP 408/429/5xx 可重试、HTTP 404 不重试；只有 `Microsoft.NETCore.App` 与 `Microsoft.WindowsDesktop.App` 都满足 `9.0.0` 时 `.NET` 才通过。
 
 - [x] **Step 2: 实现安全下载**
 
@@ -56,7 +56,7 @@ Expected: PASS。
 
 - [x] **Step 3: 实现准确检测**
 
-`.NET 9` 检查注册表安装根和 Program Files 根中的 Core/Desktop；VC++ 检查 x64 安装标记与版本；Windows App Runtime 仅接受 `Microsoft.WindowsAppRuntime.1.8` 的 x64/Neutral 包且版本满足下限。
+`.NET` 检查注册表安装根和 Program Files 根中的 Core/Desktop；VC++ 检查 x64 安装标记与版本；Windows App Runtime 仅接受 `Microsoft.WindowsAppRuntime.1.8` 的 x64/Neutral 包且版本满足下限。
 
 - [x] **Step 4: 运行测试**
 

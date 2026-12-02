@@ -6,7 +6,7 @@
 
 **Architecture:** Keep the existing native Win32 UI and service boundaries. Add small policy/helpers for path resolution, payload validation, and deferred self-delete; use a staging directory for upgrades and a detached cleanup process for uninstall. Keep dependency downloads sequential and cancellable.
 
-**Tech Stack:** .NET 9, Native AOT, Win32/GDI+, PowerShell packaging, xUnit.
+**Tech Stack:** .NET, Native AOT, Win32/GDI+, PowerShell packaging, xUnit.
 
 ---
 
