@@ -471,12 +471,13 @@ public sealed partial class ClipboardWindow : Window
                 // 老运行时没有该重载:退回普通显示,再用 SetWindowPos 压住激活
                 AppWindow.Show();
             }
-            NativeMethods.SetWindowPos(
-                hwnd,
-                IsTopmost ? NativeMethods.HwndTopmost : NativeMethods.HwndTop,
-                0, 0, 0, 0,
-                NativeMethods.SwpNoSize | NativeMethods.SwpNoMove |
-                NativeMethods.SwpNoActivate | NativeMethods.SwpShowWindow);
+NativeMethods.SetWindowPos(
+    hwnd,
+    NativeMethods.HwndTopmost,   // 原来是 IsTopmost ? HwndTopmost : HwndTop
+    0, 0, 0, 0,
+    NativeMethods.SwpNoSize | NativeMethods.SwpNoMove |
+    NativeMethods.SwpNoActivate | NativeMethods.SwpShowWindow);
+
 
             _silentShown = true;
             _silentForeground = NativeMethods.GetForegroundWindow();
