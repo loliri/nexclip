@@ -159,6 +159,34 @@ public static class ImageCodec
         return await CompressAndEncodePngAsync(stream);
     }
 
+    /// <summary>
+    /// 尝试把一段图片文件字节(PNG/JPEG/GIF/BMP/WebP/TIFF 等)解码并编码为 PNG,供兜底解析使用
+    /// (剪贴板上只有图片文件字节、没有标准位图格式的情况)。解码失败或数据损坏时返回 null。
+    /// 尺寸缩放与超限处理与位图捕获一致。
+    /// </summary>
+    internal static async Task<BitmapCapture?> TryDecodeImageBytesAsync(byte[] bytes)
+    {
+        try
+        {
+            using var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+                await writer.FlushAsync();
+                // 交回流的所有权,否则 DataWriter 释放时会把底层流一起关掉
+                writer.DetachStream();
+            }
+            stream.Seek(0);
+            return await CompressAndEncodePngAsync(stream);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"兜底解析:数据不是可解码的图片({ex.GetType().Name} {ex.Message})");
+            return null;
+        }
+    }
+
     /// <summary>兼容入口:只要字节,超出上限时按"无位图"处理(旧调用方语义)。</summary>
     public static async Task<byte[]?> CaptureClipboardPngAsync()
     {

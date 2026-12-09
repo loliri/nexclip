@@ -569,6 +569,8 @@ public sealed class ClipboardMonitor
     /// 2) 文件优先级最低:资源管理器复制文件时,部分来源(如"复制为路径"、某些第三方文件管理器)
     ///    会同时提供文本格式,若先判文件就会把一次文本复制误记为文件条目。
     ///    只有既无位图也无文本时,才把 CF_HDROP 视为文件条目。
+    /// 3) 以上全部落空时进入兜底解析(见 <see cref="ClipboardFallback"/>):遍历剩余的每种格式尽力解析,
+    ///    只有所有格式都解析不出可读文本或图片时才放弃本次捕获。
     /// </summary>
     private async Task<ClipboardPayload> ReadClipboardPayloadAsync(DataPackageView content)
     {
@@ -614,7 +616,32 @@ public sealed class ClipboardMonitor
         if (text is not null) return new ClipboardPayload(text, html, null, null);
 
         var files = await ClipboardFiles.ReadClipboardFilesAsync(content);
-        return new ClipboardPayload(null, null, null, files);
+        if (files is { Count: > 0 }) return new ClipboardPayload(null, null, null, files);
+
+        // 兜底:四种标准格式都没取到内容。此时剪贴板上可能还有其它格式(应用自定义格式、RTF、
+        // 原始图片字节、虚拟文件描述符等),遍历它们逐个尽力解析;全部解析不出可读内容才放弃。
+        _captureStage = "fallback";
+        var rawFormats = ClipboardFallback.ReadRemainingFormats();
+        if (rawFormats.Count == 0)
+        {
+            Log.Debug("剪贴板中没有可解析的格式,忽略");
+            return new ClipboardPayload(null, null, null, null);
+        }
+        var fallback = await ClipboardFallback.ParseAsync(rawFormats);
+        if (fallback is null)
+        {
+            var names = string.Join(", ", rawFormats.Select(f => f.Name));
+            Log.Debug($"剪贴板内容无法解析为可读文本或图片,忽略(格式: {names})");
+            return new ClipboardPayload(null, null, null, null);
+        }
+        Log.Info($"剪贴板内容来自未支持的标准外格式,已兜底解析: {fallback.SourceFormat}");
+        if (fallback.HasImage)
+        {
+            // 与主链路的位图结果同构:超限且无预览时只带尺寸标记
+            var fallbackImage = fallback.Image;
+            return new ClipboardPayload(null, null, fallbackImage.Png, null, fallbackImage.Oversized, fallbackImage.Size);
+        }
+        return new ClipboardPayload(fallback.Text, null, null, null);
     }
 
     /// <summary>手动捕获(忽略自写抑制,用于"同步当前剪贴板")。返回 hash,空则无内容。</summary>
