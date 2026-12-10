@@ -820,6 +820,32 @@ internal static class NativeMethods
         SetWindowLongPtr(hwnd, GwlExStyle, ex & ~WsExNoActivate);
     }
 
+    // ---- 窗口整体不透明度(显示/隐藏时的淡入淡出) ----
+    /// <summary>分层窗口:WinUI 没有窗口级透明度接口,整窗(含背景材质)的透明度只能靠它。</summary>
+    internal const long WsExLayered = 0x00080000;
+    private const uint LwaAlpha = 0x00000002;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    /// <summary>
+    /// 设置窗口的整体不透明度(0~255)。小于 255 时窗口带 WS_EX_LAYERED;
+    /// 等于 255 时移除该样式,窗口回到不带分层样式的普通状态(背景材质按原样绘制)。
+    /// </summary>
+    internal static void SetWindowAlpha(IntPtr hwnd, byte alpha)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+        var ex = GetWindowLongPtr(hwnd, GwlExStyle);
+        var layered = (ex & WsExLayered) != 0;
+        if (alpha == 255)
+        {
+            if (layered) SetWindowLongPtr(hwnd, GwlExStyle, ex & ~WsExLayered);
+            return;
+        }
+        if (!layered) SetWindowLongPtr(hwnd, GwlExStyle, ex | WsExLayered);
+        SetLayeredWindowAttributes(hwnd, 0, alpha, LwaAlpha);
+    }
+
     // ---- 静默浮窗:不激活显示 / 不激活点击 ----
     internal const int SwShowNoActivate = 4;          // SW_SHOWNOACTIVATE
     internal const uint WmMouseActivate = 0x0021;

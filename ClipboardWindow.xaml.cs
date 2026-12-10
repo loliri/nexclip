@@ -82,6 +82,21 @@ public sealed partial class ClipboardWindow : Window
     /// </summary>
     private bool _switchingMode;
 
+    // ── 显示 / 隐藏的淡入淡出 ───────────────────────────────────────────
+    /// <summary>淡入、淡出各自的时长(毫秒)。</summary>
+    private const int WindowFadeInMs = 160;
+    private const int WindowFadeOutMs = 120;
+    private DispatcherQueueTimer? _fadeTimer;
+    private long _fadeStartTicks;
+    private int _fadeDurationMs;
+    private byte _fadeFrom;
+    private byte _fadeTo;
+    private Action? _fadeCompleted;
+    /// <summary>当前整窗不透明度(0~255)。淡入淡出都从它出发,中途反向也能平滑接上。</summary>
+    private byte _windowAlpha = 255;
+    /// <summary>淡出进行中:淡完才真正隐藏;期间再次呼出会取消隐藏并反向淡入。</summary>
+    private bool _fadeOutPending;
+
     private IntPtr _keyboardHook;
     private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
 
@@ -171,6 +186,15 @@ public sealed partial class ClipboardWindow : Window
         Activated += (_, e) =>
         {
             ApplyToolWindowStyle();
+            // 淡出途中窗口又被激活(用户点回来了):取消这次隐藏,反向淡入。
+            // 少了这一句,窗口会在用户刚点回来的一瞬间自己消失。
+            if (e.WindowActivationState != WindowActivationState.Deactivated && _fadeOutPending)
+            {
+                _fadeOutPending = false;
+                _hideTimer?.Stop();
+                _hidePending = false;
+                StartWindowFade(255, WindowFadeInMs, null);
+            }
             if (e.WindowActivationState == WindowActivationState.Deactivated && !App.IsExiting)
             {
                 // 模式切换(拾取→输入)本身会让系统补发一次 Deactivated,那不代表用户离开
@@ -200,7 +224,7 @@ public sealed partial class ClipboardWindow : Window
             if (!App.IsExiting && App.Services.Settings.CloseToTray)
             {
                 e.Cancel = true;
-                AppWindow.Hide();
+                HideWindow(animate: true);
             }
         };
 
@@ -311,6 +335,10 @@ public sealed partial class ClipboardWindow : Window
     private static readonly NativeMethods.WndProc NoDblClickWndProc = (hwnd, msg, wParam, lParam) =>
     {
         if (msg == NativeMethods.WmNcLButtonDblClk) return IntPtr.Zero;
+        // 淡出期间吞掉鼠标消息:窗口已经决定要收起,这 100 多毫秒里落在它身上的点击
+        // 不该再触发"选中条目/粘贴"这类动作(否则会贴到用户刚点过的地方)。
+        // 鼠标在 WinUI 3 里以 WM_POINTER* 送达,传统的 WM_MOUSE* 也要一并拦住。
+        if (_current is { _fadeOutPending: true } && msg is >= 0x0200 and <= 0x020E) return IntPtr.Zero;
         // 点击不激活:静默浮窗里选条目、滚列表、点按钮都不该把前台抢过来。
         // 返回 MA_NOACTIVATE 之后鼠标消息照常送达(悬停/点击/拖拽都正常),只是窗口不被激活。
         //
@@ -376,10 +404,106 @@ public sealed partial class ClipboardWindow : Window
             // 不应把用户正在浏览的剪贴板窗口顶掉。50ms 后前台句柄已稳定,此处判定可靠。
             if (IsFocusTakenByLinkToast()) return;
             PersistWindowSize();
-            AppWindow.Hide();
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+            HideWindow(animate: true);
         };
+    }
+
+    // ── 显示 / 隐藏的淡入淡出 ───────────────────────────────────────────
+    //
+    // WinUI 没有窗口级透明度接口:只改 XAML 根元素的 Opacity,背景材质(Mica/亚克力)那一层
+    // 仍然是不透明的,收起时会留下一块空材质面板再"啪"地消失。所以整窗淡入淡出只能走
+    // WS_EX_LAYERED + SetLayeredWindowAttributes 的整体 alpha;淡入结束后立刻摘掉分层样式,
+    // 稳态窗口与改动前完全一致。
+
+    /// <summary>
+    /// 隐藏窗口。<paramref name="animate"/> 为 true 时先淡出再隐藏;false 立即隐藏
+    /// (粘贴流程用:那条路径依赖"窗口隐藏 → Windows 自然恢复目标前台"的时序,不能等动画)。
+    /// </summary>
+    private void HideWindow(bool animate)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (!animate || App.IsExiting || !NativeMethods.IsWindowVisible(hwnd))
+        {
+            CancelWindowFade();
+            DoHideWindow(hwnd);
+            return;
+        }
+        if (_fadeOutPending) return;   // 已经在淡出,别把进度重置一遍
+        _fadeOutPending = true;
+        StartWindowFade(0, WindowFadeOutMs, () =>
+        {
+            if (!_fadeOutPending) return;   // 期间被"再次呼出"取消了
+            _fadeOutPending = false;
+            DoHideWindow(hwnd);
+            // 先隐藏再复位不透明度:反过来的话窗口会以全不透明闪一帧才消失
+            _windowAlpha = 255;
+            NativeMethods.SetWindowAlpha(hwnd, 255);
+        });
+    }
+
+    private void DoHideWindow(IntPtr hwnd)
+    {
+        AppWindow.Hide();
+        NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+    }
+
+    /// <summary>停止正在进行的淡入淡出,并把不透明度复位为完全不透明。</summary>
+    private void CancelWindowFade()
+    {
+        _fadeTimer?.Stop();
+        _fadeCompleted = null;
+        _fadeOutPending = false;
+        if (_windowAlpha == 255) return;
+        _windowAlpha = 255;
+        NativeMethods.SetWindowAlpha(WinRT.Interop.WindowNative.GetWindowHandle(this), 255);
+    }
+
+    /// <summary>从当前不透明度平滑过渡到 <paramref name="to"/>;结束后执行回调。</summary>
+    private void StartWindowFade(byte to, int durationMs, Action? onCompleted)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var timer = _fadeTimer ??= CreateFadeTimer();
+        timer.Stop();
+        _fadeFrom = _windowAlpha;
+        _fadeTo = to;
+        _fadeDurationMs = Math.Max(1, durationMs);
+        _fadeStartTicks = Environment.TickCount64;
+        _fadeCompleted = onCompleted;
+        if (_fadeFrom == _fadeTo)
+        {
+            _fadeCompleted = null;
+            onCompleted?.Invoke();
+            return;
+        }
+        NativeMethods.SetWindowAlpha(hwnd, _fadeFrom);
+        timer.Start();
+    }
+
+    private DispatcherQueueTimer CreateFadeTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(16);
+        timer.IsRepeating = true;
+        timer.Tick += (_, _) =>
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (App.IsExiting)
+            {
+                CancelWindowFade();
+                return;
+            }
+            var progress = Math.Min(1.0, (Environment.TickCount64 - _fadeStartTicks) / (double)_fadeDurationMs);
+            // ease-out:开头快、结尾缓,收放都不显得生硬
+            var eased = 1 - Math.Pow(1 - progress, 3);
+            _windowAlpha = (byte)Math.Clamp((int)Math.Round(_fadeFrom + (_fadeTo - _fadeFrom) * eased), 0, 255);
+            NativeMethods.SetWindowAlpha(hwnd, _windowAlpha);
+            if (progress < 1.0) return;
+            timer.Stop();
+            var completed = _fadeCompleted;
+            _fadeCompleted = null;
+            completed?.Invoke();
+        };
+        return timer;
     }
 
     /// <summary>
@@ -454,6 +578,20 @@ public sealed partial class ClipboardWindow : Window
             _hideTimer?.Stop();
             _hidePending = false;
 
+            // 淡出途中又被呼出:取消这次隐藏,后面从当前不透明度反向淡入
+            _fadeOutPending = false;
+
+            // 窗口从隐藏状态出现时先置为全透明再显示:否则会先闪一帧不透明的窗口,再从头淡入
+            var wasVisible = NativeMethods.IsWindowVisible(hwnd);
+            var fadeIn = !wasVisible || _windowAlpha < 255;
+            if (!wasVisible)
+            {
+                _fadeTimer?.Stop();
+                _fadeCompleted = null;
+                _windowAlpha = 0;
+                NativeMethods.SetWindowAlpha(hwnd, 0);
+            }
+
             ApplyToolWindowStyle();
             NativeMethods.SetNoActivate(hwnd);
             _suppressMouseActivate = true;
@@ -482,6 +620,7 @@ NativeMethods.SetWindowPos(
             _silentShown = true;
             _silentForeground = NativeMethods.GetForegroundWindow();
             InstallSilentHooks();
+            if (fadeIn) StartWindowFade(255, WindowFadeInMs, null);
             Shown?.Invoke();
         }
         catch (Exception ex)
@@ -574,9 +713,7 @@ NativeMethods.SetWindowPos(
             RemoveSilentHooks();
             _silentShown = false;
             PersistWindowSize();
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            AppWindow.Hide();
-            NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+            HideWindow(animate: true);
         }
         catch (Exception ex)
         {
@@ -990,8 +1127,7 @@ NativeMethods.SetWindowPos(
                 else
                 {
                     PersistWindowSize();
-                    AppWindow.Hide();
-                    NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+                    HideWindow(animate: true);
                     // 热键/托盘切换隐藏:把焦点还给呼出前的窗口与输入框,避免聚焦状态丢失
                     // (窗口已隐藏,不阻塞 UI 线程等自然恢复)
                     _ = RestorePreviousFocusAsync();
@@ -1568,7 +1704,6 @@ NativeMethods.SetWindowPos(
     private async Task<bool> HideAndInjectPasteAsync(
         IntPtr target, IntPtr focus, AutomationElement? automationFocus, string context)
     {
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         NativeMethods.AllKeysUp();
         if (target == IntPtr.Zero || !NativeMethods.IsWindow(target))
         {
@@ -1623,8 +1758,9 @@ NativeMethods.SetWindowPos(
         var activated = false;
         try
         {
-            AppWindow.Hide();
-            NativeMethods.ShowWindow(hwnd, 0 /* SW_HIDE */);
+            // 这里必须立即隐藏、不能淡出:后面要等"窗口隐藏后 Windows 按激活顺序恢复目标前台",
+            // 窗口还留在屏幕上的话这条自然恢复根本不会发生,粘贴会平白多等一个动画时长。
+            HideWindow(animate: false);
             _hidePending = false;
             restoredNaturally = await WaitForForegroundAsync(target, 300);
 
