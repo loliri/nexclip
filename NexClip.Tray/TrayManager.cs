@@ -13,7 +13,6 @@ public sealed class TrayManager : IDisposable
 
     private readonly Action _onActivate;
     private readonly Action _onShow;
-    private readonly Action _onCheckUpdate;
     private readonly Action _onSettings;
     private readonly Action _onRestart;
     private readonly Action _onExit;
@@ -23,7 +22,6 @@ public sealed class TrayManager : IDisposable
     private readonly FluentContextMenuStrip _menu;
 
     private readonly FluentMenuItem _itemOpen;
-    private readonly FluentMenuItem _itemUpdate;
     private readonly FluentMenuItem _itemSettings;
     private readonly FluentMenuItem _itemRestart;
     private readonly FluentMenuItem _itemExit;
@@ -45,7 +43,6 @@ public sealed class TrayManager : IDisposable
     public TrayManager(
         Action onActivate,
         Action onShow,
-        Action onCheckUpdate,
         Action onSettings,
         Action onRestart,
         Action onExit,
@@ -54,7 +51,6 @@ public sealed class TrayManager : IDisposable
     {
         _onActivate = onActivate;
         _onShow = onShow;
-        _onCheckUpdate = onCheckUpdate;
         _onSettings = onSettings;
         _onRestart = onRestart;
         _onExit = onExit;
@@ -88,11 +84,6 @@ public sealed class TrayManager : IDisposable
             Font = menuFont
         };
 
-        _itemUpdate = new FluentMenuItem("检查更新...", null, (_, _) => _onCheckUpdate())
-        {
-            Font = menuFont
-        };
-
         _itemSettings = new FluentMenuItem("设置", null, (_, _) => _onSettings())
         {
             Font = menuFont
@@ -114,7 +105,6 @@ public sealed class TrayManager : IDisposable
         };
 
         _menu.Items.Add(_itemOpen);
-        _menu.Items.Add(_itemUpdate);
         _menu.Items.Add(_itemSettings);
         _menu.Items.Add(_separator);
         _menu.Items.Add(_itemRestart);
@@ -212,7 +202,6 @@ public sealed class TrayManager : IDisposable
             var iconColor = isDark ? Color.FromArgb(212, 212, 216) : Color.FromArgb(63, 63, 70);
 
             _itemOpen.ForeColor = foreColor;
-            _itemUpdate.ForeColor = foreColor;
             _itemSettings.ForeColor = foreColor;
             _itemRestart.ForeColor = foreColor;
             _itemExit.ForeColor = exitColor;
@@ -220,9 +209,6 @@ public sealed class TrayManager : IDisposable
             // 动态生成饱满高清晰度 16x16 官方正版 Lucide 矢量图标
             _itemOpen.Image?.Dispose();
             _itemOpen.Image = DrawLucideIcon(TrayIconType.Clipboard, iconColor);
-
-            _itemUpdate.Image?.Dispose();
-            _itemUpdate.Image = DrawLucideIcon(TrayIconType.Refresh, iconColor);
 
             _itemSettings.Image?.Dispose();
             _itemSettings.Image = DrawLucideIcon(TrayIconType.Settings, iconColor);
@@ -242,7 +228,7 @@ public sealed class TrayManager : IDisposable
         }
     }
 
-    private enum TrayIconType { Clipboard, Refresh, Settings, Restart, Exit }
+    private enum TrayIconType { Clipboard, Settings, Restart, Exit }
 
     /// <summary>
     /// 从项目内置的 Lucide 官方 SVG 资源渲染菜单图标。
@@ -257,7 +243,6 @@ public sealed class TrayManager : IDisposable
         string assetName = type switch
         {
             TrayIconType.Clipboard => "clipboard.svg",
-            TrayIconType.Refresh => "refresh-cw.svg",
             TrayIconType.Settings => "settings.svg",
             TrayIconType.Restart => "rotate-cw.svg",
             TrayIconType.Exit => "x.svg",
@@ -416,7 +401,6 @@ public sealed class TrayManager : IDisposable
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _itemOpen.Image?.Dispose();
-            _itemUpdate.Image?.Dispose();
             _itemSettings.Image?.Dispose();
             _itemRestart.Image?.Dispose();
             _itemExit.Image?.Dispose();

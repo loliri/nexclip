@@ -487,44 +487,6 @@
                                         VerticalAlignment="Center"
                                         AutomationProperties.Name="关闭窗口时最小化到托盘" />
                                 </Grid>
-                                <Grid ColumnSpacing="16">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="启动时自动检查更新" VerticalAlignment="Center" />
-                                        <TextBlock Text="应用启动后在后台自动检测是否有新版本发布" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <ToggleSwitch
-                                        Grid.Column="1"
-                                        Width="48"
-                                        MinWidth="0"
-                                        OnContent=""
-                                        OffContent=""
-                                        IsOn="{Binding AutoCheckUpdate, Mode=TwoWay}"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Center"
-                                        AutomationProperties.Name="启动时自动检查更新" />
-                                </Grid>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="更新下载来源" VerticalAlignment="Center" />
-                                        <TextBlock Text="选择检查与下载新版本的通道 (国内网络推荐直连加速)" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <ComboBox
-                                        Grid.Column="1"
-                                        MinWidth="180"
-                                        SelectedIndex="{Binding UpdateSourceIndex, Mode=TwoWay}"
-                                        ItemsSource="{Binding UpdateSourceOptions}"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Center"
-                                        AutomationProperties.Name="更新下载来源" />
-                                </Grid>
                             </StackPanel>
                         </Border>
                         <StackPanel Spacing="4" Margin="4,0,0,0">
@@ -1359,16 +1321,6 @@
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             TextWrapping="Wrap" />
                                     </Grid>
-                                    <Grid ColumnSpacing="24">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="90" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="项目地址" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                        <HyperlinkButton Grid.Column="1" Click="OpenProject_Click" HorizontalAlignment="Left" Padding="0">
-                                            <TextBlock Text="github.com/yixing233/nexclip" FontSize="13" TextWrapping="Wrap" />
-                                        </HyperlinkButton>
-                                    </Grid>
                                 </StackPanel>
 
                                 <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
@@ -1380,175 +1332,14 @@
                                     TextWrapping="Wrap"
                                     LineHeight="20" />
 
-                                <!-- 发现新版本提示卡片: Fluent 2 现代卡片设计, 高对比度, 支持端内下载进度与安装 -->
-                                <Border
-                                    Visibility="{Binding HasNewVersion, Mode=OneWay, Converter={StaticResource BoolToVis}}"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Margin="0,4,0,0">
-                                    <Grid>
-                                        <!-- 左侧 Accent 状态柱 -->
-                                        <Border
-                                            Width="4"
-                                            HorizontalAlignment="Left"
-                                            Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                            CornerRadius="10,0,0,10" />
-
-                                        <StackPanel Spacing="14" Margin="18,16,18,16">
-                                            <!-- 头部: 图标 + 发现新版本 + 版本号 + NEW 胶囊 + 通道标签 -->
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                    <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="6" Width="26" Height="26">
-                                                        <Image Source="{x:Bind services:Lucide.SparklesWhite}" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Border>
-                                                    <TextBlock Text="发现新版本" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{Binding LatestVersionText}" FontWeight="Bold" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                                                    <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
-                                                        <TextBlock Text="NEW" FontSize="10" FontWeight="Bold" Foreground="White" />
-                                                    </Border>
-                                                </StackPanel>
-
-                                                <!-- 右侧通道胶囊 -->
-                                                <Border
-                                                    Grid.Column="1"
-                                                    Background="{ThemeResource LayerFillColorAltBrush}"
-                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="12"
-                                                    Padding="10,3"
-                                                    VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding UpdateSourceLabel}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                </Border>
-                                            </Grid>
-
-                                            <!-- 更新日志内容容器 (带滚动与高对比度文字) -->
-                                            <Border
-                                                Background="{ThemeResource LayerFillColorDefaultBrush}"
-                                                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="8"
-                                                Padding="14,12">
-                                                <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
-                                                    <TextBlock
-                                                        Text="{Binding UpdateReleaseNotes}"
-                                                        TextWrapping="Wrap"
-                                                        FontSize="12"
-                                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                        LineHeight="20" />
-                                                </ScrollViewer>
-                                            </Border>
-
-                                            <!-- 下载进度条 (下载中可见) -->
-                                            <StackPanel
-                                                Spacing="6"
-                                                Visibility="{Binding IsDownloadingUpdate, Converter={StaticResource BoolToVis}}">
-                                                <ProgressBar
-                                                    Value="{Binding UpdateDownloadProgress}"
-                                                    Maximum="100"
-                                                    IsIndeterminate="False"
-                                                    Height="6"
-                                                    CornerRadius="3"
-                                                    Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding UpdateDownloadBytesText}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding UpdateDownloadSpeedText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                                                </Grid>
-                                            </StackPanel>
-
-                                            <!-- 操作按钮工具栏 (多状态切换) -->
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <!-- 状态 A: 未下载 -> 立即下载更新 (主操作) -->
-                                                <Button
-                                                    Style="{StaticResource AccentButtonStyle}"
-                                                    Command="{Binding DownloadUpdateCommand}"
-                                                    Visibility="{Binding CanDownloadUpdate, Converter={StaticResource BoolToVis}}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Image Source="{x:Bind services:Lucide.DownloadWhite}" Width="14" Height="14" />
-                                                        <TextBlock Text="立即下载更新" />
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <!-- 状态 B: 下载中 -> 取消下载 -->
-                                                <Button
-                                                    Command="{Binding CancelDownloadUpdateCommand}"
-                                                    Visibility="{Binding IsDownloadingUpdate, Converter={StaticResource BoolToVis}}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Image Source="{x:Bind services:Lucide.X}" Width="14" Height="14" />
-                                                        <TextBlock Text="取消下载" />
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <!-- 状态 C: 下载完成 -> 立即安装并重启 (主操作) -->
-                                                <Button
-                                                    Style="{StaticResource AccentButtonStyle}"
-                                                    Command="{Binding InstallUpdateCommand}"
-                                                    Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVis}}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Image Source="{x:Bind services:Lucide.CheckCircleWhite}" Width="14" Height="14" />
-                                                        <TextBlock Text="立即安装并重启" />
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <!-- 状态 C 辅助: 打开安装包目录 -->
-                                                <Button
-                                                    Click="OpenDownloadFolder_Click"
-                                                    Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVis}}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Image Source="{x:Bind services:Lucide.FolderOpen}" Width="14" Height="14" />
-                                                        <TextBlock Text="打开文件位置" />
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <!-- 通用辅助按钮: 前往网页发布页 -->
-                                                <Button Click="OpenRelease_Click">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Image Source="{x:Bind services:Lucide.ExternalLink}" Width="14" Height="14" />
-                                                        <TextBlock Text="在浏览器中查看" />
-                                                    </StackPanel>
-                                                </Button>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- 操作按钮栏:检查更新 / 打开主页 / 复制信息 -->
+                                <!-- 操作按钮栏:复制信息 -->
                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <Button Command="{Binding CheckUpdateCommand}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <ProgressRing Width="14" Height="14" IsActive="{Binding IsCheckingUpdate}" Visibility="{Binding IsCheckingUpdate, Converter={StaticResource BoolToVis}}" />
-                                            <Image Source="{x:Bind services:Lucide.RefreshCw}" Width="14" Height="14" Visibility="{Binding IsCheckingUpdate, Converter={StaticResource InverseBoolToVis}}" />
-                                            <TextBlock Text="检查更新" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="OpenProject_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Image Source="{x:Bind services:Lucide.FolderOpen}" Width="14" Height="14" />
-                                            <TextBlock Text="打开项目主页" />
-                                        </StackPanel>
-                                    </Button>
                                     <Button Click="CopyVersionInfo_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <Image Source="{x:Bind services:Lucide.Copy}" Width="14" Height="14" />
                                             <TextBlock Text="复制版本信息" />
                                         </StackPanel>
                                     </Button>
-                                    <TextBlock
-                                        Text="{Binding UpdateStatusText}"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        VerticalAlignment="Center"
-                                        Margin="6,0,0,0" />
                                 </StackPanel>
 
                             </StackPanel>

@@ -30,6 +30,11 @@ public sealed class SmartAction
     public ImageSource? SecondaryButtonIcon { get; set; }
     public Action? SecondaryAction { get; set; }
 
+    // 第三操作 (可选,如复制浅克隆命令)
+    public string? TertiaryButtonText { get; set; }
+    public ImageSource? TertiaryButtonIcon { get; set; }
+    public Action? TertiaryAction { get; set; }
+
     // 颜色专属数据
     public Color? PreviewColor { get; set; }
     public string? HexColorString { get; set; }

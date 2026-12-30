@@ -119,9 +119,6 @@ public partial class SettingsViewModel : ObservableObject
     private bool closeToTray;
 
     [ObservableProperty]
-    private bool autoCheckUpdate;
-
-    [ObservableProperty]
     private bool monitorEnabled;
 
     [ObservableProperty]
@@ -253,71 +250,6 @@ public partial class SettingsViewModel : ObservableObject
         (System.Attribute.GetCustomAttribute(typeof(SettingsViewModel).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)) as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion?.Split('+')[0]
         ?? "20260828.01");
 
-    private readonly UpdateService _updateService = new();
-
-    public string[] UpdateSourceOptions { get; } = { "GitHub Releases (默认)", "服务端直连加速" };
-
-    [ObservableProperty]
-    private int updateSourceIndex;
-
-    [ObservableProperty]
-    private bool isCheckingUpdate;
-
-    [ObservableProperty]
-    private string updateStatusText = "";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanDownloadUpdate))]
-    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
-    private bool hasNewVersion;
-
-    [ObservableProperty]
-    private string latestVersionText = "";
-
-    [ObservableProperty]
-    private string updateReleaseNotes = "";
-
-    [ObservableProperty]
-    private string updateReleaseUrl = "https://github.com/loliri/nexclip/releases";
-
-    [ObservableProperty]
-    private string? updateDownloadUrl;
-
-    [ObservableProperty]
-    private string? updateSha256;
-
-    [ObservableProperty]
-    private long? updateFileSize;
-
-    [ObservableProperty]
-    private string updateSourceLabel = "直连加速";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanDownloadUpdate))]
-    private bool isDownloadingUpdate;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanDownloadUpdate))]
-    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
-    private bool isUpdateDownloaded;
-
-    public bool CanDownloadUpdate => HasNewVersion && !IsDownloadingUpdate && !IsUpdateDownloaded;
-    public bool CanInstallUpdate => HasNewVersion && IsUpdateDownloaded;
-
-    [ObservableProperty]
-    private double updateDownloadProgress;
-
-    [ObservableProperty]
-    private string updateDownloadSpeedText = "";
-
-    [ObservableProperty]
-    private string updateDownloadBytesText = "";
-
-    [ObservableProperty]
-    private string? downloadedInstallerPath;
-
-    private CancellationTokenSource? _downloadCts;
-
     public SettingsViewModel(AppServices svc)
     {
         _svc = svc;
@@ -330,8 +262,6 @@ public partial class SettingsViewModel : ObservableObject
         BootStartEnabled = bootStart;
         StartMinimized = s.StartMinimized;
         CloseToTray = s.CloseToTray;
-        AutoCheckUpdate = s.AutoCheckUpdate;
-        UpdateSourceIndex = string.Equals(s.UpdateSource, "direct", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         MonitorEnabled = s.MonitorEnabled;
         AppFilterEnabled = s.AppFilterEnabled;
         foreach (var process in s.CustomFilteredProcesses.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -1063,8 +993,6 @@ public partial class SettingsViewModel : ObservableObject
     }
     partial void OnStartMinimizedChanged(bool value) { if (!_initialized) return; _svc.Settings.StartMinimized = value; _svc.Settings.Save(); }
     partial void OnCloseToTrayChanged(bool value) { if (!_initialized) return; _svc.Settings.CloseToTray = value; _svc.Settings.Save(); }
-    partial void OnAutoCheckUpdateChanged(bool value) { if (!_initialized) return; _svc.Settings.AutoCheckUpdate = value; _svc.Settings.Save(); }
-    partial void OnUpdateSourceIndexChanged(int value) { if (!_initialized) return; _svc.Settings.UpdateSource = value == 1 ? "direct" : "github"; _svc.Settings.Save(); }
     partial void OnMonitorEnabledChanged(bool value) { if (!_initialized) return; _svc.Settings.MonitorEnabled = value; _svc.Settings.Save(); }
     partial void OnAppFilterEnabledChanged(bool value) { if (!_initialized) return; _svc.Settings.AppFilterEnabled = value; _svc.Settings.Save(); }
 
@@ -1337,176 +1265,4 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    public async Task CheckUpdateAsync()
-    {
-        if (IsCheckingUpdate) return;
-        IsCheckingUpdate = true;
-        UpdateStatusText = "正在检查更新...";
-        try
-        {
-            var rawVersion = VersionText.TrimStart('v', 'V');
-            var result = await _updateService.CheckForUpdateAsync(rawVersion, _svc.Settings.UpdateSource, ServerUrl);
-            if (result.Success)
-            {
-                if (result.HasUpdate)
-                {
-                    ApplyUpdateCheckResult(result);
-                    ShowMessage($"发现新版本 v{result.LatestVersion} ({UpdateSourceLabel})，可直接在软件内下载更新。", InfoBarSeverity.Informational);
-                }
-                else
-                {
-                    HasNewVersion = false;
-                    IsDownloadingUpdate = false;
-                    IsUpdateDownloaded = false;
-                    UpdateStatusText = "当前已是最新版本";
-                    ShowMessage("当前已是最新版本 (" + VersionText + ")", InfoBarSeverity.Success);
-                }
-            }
-            else
-            {
-                HasNewVersion = false;
-                UpdateStatusText = $"检查更新失败 ({result.ErrorMessage})";
-                ShowMessage($"检查更新失败: {result.ErrorMessage}", InfoBarSeverity.Warning);
-            }
-        }
-        catch (Exception ex)
-        {
-            HasNewVersion = false;
-            UpdateStatusText = "检查更新出错";
-            ShowMessage($"检查更新出错: {ex.Message}", InfoBarSeverity.Error);
-        }
-        finally
-        {
-            IsCheckingUpdate = false;
-        }
-    }
-
-    /// <summary>
-    /// 将后台或主动检查更新的结果应用到 ViewModel 状态中。
-    /// </summary>
-    public void ApplyUpdateCheckResult(UpdateCheckResult result)
-    {
-        if (!result.Success || !result.HasUpdate) return;
-
-        HasNewVersion = true;
-        LatestVersionText = $"v{result.LatestVersion}";
-        UpdateReleaseNotes = string.IsNullOrWhiteSpace(result.ReleaseNotes) ? "有新版本可用。" : result.ReleaseNotes;
-        UpdateReleaseUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl) ? "https://github.com/loliri/nexclip/releases" : result.ReleaseUrl;
-        UpdateDownloadUrl = result.DownloadUrl;
-        UpdateSha256 = result.Sha256;
-        UpdateFileSize = result.FileSize;
-        var isDirect = string.Equals(_svc.Settings.UpdateSource, "direct", StringComparison.OrdinalIgnoreCase);
-        UpdateSourceLabel = isDirect ? "直连加速" : "GitHub 官方源";
-        UpdateStatusText = $"发现新版本 v{result.LatestVersion} ({UpdateSourceLabel})";
-
-        IsDownloadingUpdate = false;
-        IsUpdateDownloaded = false;
-        UpdateDownloadProgress = 0;
-        DownloadedInstallerPath = null;
-
-        var tempDir = Path.Combine(Path.GetTempPath(), "NexClip_Update");
-        var expectedPath = Path.Combine(tempDir, $"NexClip_Setup_v{result.LatestVersion}_x64.exe");
-        if (File.Exists(expectedPath))
-        {
-            if (string.IsNullOrWhiteSpace(result.Sha256) || UpdateService.VerifySha256(expectedPath, result.Sha256))
-            {
-                IsUpdateDownloaded = true;
-                DownloadedInstallerPath = expectedPath;
-                UpdateDownloadProgress = 100;
-                UpdateDownloadSpeedText = "安装包已就绪";
-                var len = new FileInfo(expectedPath).Length;
-                UpdateDownloadBytesText = $"{UpdateService.FormatBytes(len)} / {UpdateService.FormatBytes(len)}";
-            }
-        }
-    }
-
-    [RelayCommand]
-    public async Task DownloadUpdateAsync()
-    {
-        if (IsDownloadingUpdate || string.IsNullOrWhiteSpace(UpdateDownloadUrl)) return;
-
-        var targetVer = LatestVersionText.TrimStart('v', 'V').Trim();
-        if (string.IsNullOrWhiteSpace(targetVer)) return;
-
-        _downloadCts?.Cancel();
-        _downloadCts = new CancellationTokenSource();
-        var ct = _downloadCts.Token;
-
-        IsDownloadingUpdate = true;
-        IsUpdateDownloaded = false;
-        UpdateDownloadProgress = 0;
-        UpdateDownloadSpeedText = "正在连接下载节点...";
-        UpdateDownloadBytesText = "";
-
-        try
-        {
-            var progress = new Progress<UpdateProgressInfo>(info =>
-            {
-                UpdateDownloadProgress = info.ProgressPercentage;
-                UpdateDownloadSpeedText = info.FormattedSpeed;
-                UpdateDownloadBytesText = info.FormattedProgress;
-            });
-
-            var installerPath = await _updateService.DownloadUpdateAsync(
-                downloadUrl: UpdateDownloadUrl,
-                targetVersion: targetVer,
-                expectedSha256: UpdateSha256,
-                progress: progress,
-                cancellationToken: ct
-            );
-
-            DownloadedInstallerPath = installerPath;
-            IsUpdateDownloaded = true;
-            IsDownloadingUpdate = false;
-            UpdateDownloadProgress = 100;
-            UpdateDownloadSpeedText = "下载完成";
-            ShowMessage("新版本安装包已就绪，点击'立即安装并重启'即可完成升级。", InfoBarSeverity.Success);
-        }
-        catch (OperationCanceledException)
-        {
-            IsDownloadingUpdate = false;
-            UpdateDownloadSpeedText = "已取消下载";
-            ShowMessage("已取消安装包下载", InfoBarSeverity.Informational);
-        }
-        catch (Exception ex)
-        {
-            IsDownloadingUpdate = false;
-            IsUpdateDownloaded = false;
-            UpdateDownloadSpeedText = "下载失败";
-            Log.Error("下载更新安装包失败", ex);
-            ShowMessage($"下载更新失败：{ex.Message}", InfoBarSeverity.Error);
-        }
-    }
-
-    [RelayCommand]
-    public void CancelDownloadUpdate()
-    {
-        try
-        {
-            _downloadCts?.Cancel();
-        }
-        catch { }
-    }
-
-    [RelayCommand]
-    public void InstallUpdate()
-    {
-        if (string.IsNullOrWhiteSpace(DownloadedInstallerPath) || !File.Exists(DownloadedInstallerPath))
-        {
-            ShowMessage("安装包文件不存在，请重新下载。", InfoBarSeverity.Warning);
-            IsUpdateDownloaded = false;
-            return;
-        }
-
-        try
-        {
-            UpdateService.LaunchInstallerAndExit(DownloadedInstallerPath);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("启动安装器失败", ex);
-            ShowMessage($"启动安装程序失败：{ex.Message}", InfoBarSeverity.Error);
-        }
-    }
 }

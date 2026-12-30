@@ -93,6 +93,14 @@
                     </StackPanel>
                 </Button>
 
+                <!-- 第三操作按钮 (如复制浅克隆) -->
+                <Button x:Name="TertiaryActionButton" Click="TertiaryAction_Click" CornerRadius="6" Padding="12,6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" MinHeight="32" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Image x:Name="TertiaryButtonImage" Width="13" Height="13" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TertiaryButtonLabel" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
                 <!-- 主要操作按钮 (亮蓝底纯白字高对比度) -->
                 <Button x:Name="PrimaryActionButton" Click="PrimaryAction_Click" Style="{StaticResource AccentButtonStyle}" CornerRadius="6" Padding="14,6" MinHeight="32" Background="#2563EB" BorderThickness="0">
                     <Button.Resources>

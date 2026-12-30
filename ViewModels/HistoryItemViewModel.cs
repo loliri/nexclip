@@ -115,6 +115,7 @@ public partial class HistoryItemViewModel : ObservableObject
     public IRelayCommand ToggleStarCommand { get; }
     public IRelayCommand SmartPrimaryCommand { get; }
     public IRelayCommand SmartSecondaryCommand { get; }
+    public IRelayCommand SmartTertiaryCommand { get; }
 
     public HistoryItemViewModel(HistoryItem item, HistoryViewModel parent)
     {
@@ -129,6 +130,7 @@ public partial class HistoryItemViewModel : ObservableObject
         ToggleStarCommand = new AsyncRelayCommand(() => parent.ToggleStarAsync(this));
         SmartPrimaryCommand = new RelayCommand(() => _smartAction?.PrimaryAction());
         SmartSecondaryCommand = new RelayCommand(() => _smartAction?.SecondaryAction?.Invoke());
+        SmartTertiaryCommand = new RelayCommand(() => _smartAction?.TertiaryAction?.Invoke());
     }
 
     private bool _isColor;
@@ -155,6 +157,11 @@ public partial class HistoryItemViewModel : ObservableObject
     public string SmartSecondaryText => _smartAction?.SecondaryButtonText ?? "";
     public ImageSource? SmartSecondaryIcon => _smartAction?.SecondaryButtonIcon ?? Services.Lucide.Copy;
     public string SmartSecondaryToolTip => _smartAction?.SecondaryButtonText ?? "";
+
+    public bool HasSmartTertiary => _smartAction?.TertiaryButtonText != null;
+    public string SmartTertiaryText => _smartAction?.TertiaryButtonText ?? "";
+    public ImageSource? SmartTertiaryIcon => _smartAction?.TertiaryButtonIcon ?? Services.Lucide.Copy;
+    public string SmartTertiaryToolTip => _smartAction?.TertiaryButtonText ?? "";
 
     private void RefreshFormatAnalysis()
     {

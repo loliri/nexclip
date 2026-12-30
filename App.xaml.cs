@@ -269,7 +269,6 @@ public partial class App : Application
         Services.Tray = new TrayIconService(
             () => dispatcher?.TryEnqueue(ToggleClipboardWindow),
             () => dispatcher?.TryEnqueue(ShowClipboardWindow),
-            () => dispatcher?.TryEnqueue(CheckForUpdatesFromTray),
             () => dispatcher?.TryEnqueue(() => OpenSettings()),
             () => dispatcher?.TryEnqueue(RestartApp),
             () => dispatcher?.TryEnqueue(ExitApp));
@@ -314,60 +313,6 @@ public partial class App : Application
             Services.Tray?.Notify("剪贴板暂时不可用",
                 $"{who} 正在占用系统剪贴板，复制粘贴可能失效。退出该程序即可恢复。");
         };
-
-        // 启动时后台自动检查更新 (延时 3 秒避免影响冷启动性能)
-        if (Services.Settings.AutoCheckUpdate)
-        {
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(3000);
-                try
-                {
-                    var rawVersion = (System.Attribute.GetCustomAttribute(typeof(App).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)) as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion?.Split('+')[0] ?? "20260828.01";
-                    var updateService = new UpdateService();
-                    var result = await updateService.CheckForUpdateAsync(rawVersion, Services.Settings.UpdateSource, Services.Settings.ServerUrl);
-                    if (result.Success && result.HasUpdate)
-                    {
-                        dispatcher?.TryEnqueue(() =>
-                        {
-                            Services.SettingsVm.ApplyUpdateCheckResult(result);
-                            var action = new SmartAction
-                            {
-                                Kind = SmartActionKind.Url,
-                                Title = $"发现新版本 v{result.LatestVersion}",
-                                Subtitle = string.IsNullOrWhiteSpace(result.ReleaseNotes) ? "检测到新版本发布，点击即可在应用内直接下载更新" : result.ReleaseNotes.Split('\n')[0].Trim(),
-                                Icon = Lucide.SparklesAccent,
-                                PrimaryButtonText = "立即更新",
-                                PrimaryButtonIcon = Lucide.DownloadWhite,
-                                PrimaryAction = () =>
-                                {
-                                    OpenSettings("about");
-                                    if (Services.SettingsVm.CanInstallUpdate)
-                                    {
-                                        Services.SettingsVm.InstallUpdate();
-                                    }
-                                    else if (Services.SettingsVm.CanDownloadUpdate)
-                                    {
-                                        _ = Services.SettingsVm.DownloadUpdateCommand.ExecuteAsync(null);
-                                    }
-                                },
-                                SecondaryButtonText = "查看详情",
-                                SecondaryButtonIcon = Lucide.ExternalLink,
-                                SecondaryAction = () =>
-                                {
-                                    OpenSettings("about");
-                                }
-                            };
-                            ShowSmartActionToast(action);
-                        });
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug($"启动后台自动检查更新异常: {ex.Message}");
-                }
-            });
-        }
 
         // 静默启动:确保主窗口不显示
         if (silentStart)
@@ -515,60 +460,6 @@ public partial class App : Application
         {
             ExitApp();
         }
-    }
-
-    /// <summary>从托盘菜单手动触发检查更新。</summary>
-    public static void CheckForUpdatesFromTray()
-    {
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var rawVersion = (System.Attribute.GetCustomAttribute(typeof(App).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)) as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion?.Split('+')[0] ?? "20260828.01";
-                var updateService = new UpdateService();
-                var result = await updateService.CheckForUpdateAsync(rawVersion, Services.Settings.UpdateSource, Services.Settings.ServerUrl);
-
-                var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() ?? ClipboardWindow?.DispatcherQueue;
-                dispatcher?.TryEnqueue(() =>
-                {
-                    if (result.Success && result.HasUpdate)
-                    {
-                        var action = new SmartAction
-                        {
-                            Kind = SmartActionKind.Url,
-                            Title = $"发现新版本 v{result.LatestVersion}",
-                            Subtitle = string.IsNullOrWhiteSpace(result.ReleaseNotes) ? "检测到新版本发布，点击前往下载更新" : result.ReleaseNotes.Split('\n')[0].Trim(),
-                            Icon = Lucide.DownloadAccent,
-                            PrimaryButtonText = "前往下载",
-                            PrimaryButtonIcon = Lucide.DownloadAccent,
-                            PrimaryAction = () =>
-                            {
-                                var url = result.DownloadUrl ?? result.ReleaseUrl ?? "https://github.com/loliri/nexclip/releases";
-                                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-                            },
-                            SecondaryButtonText = "查看详情",
-                            SecondaryAction = () =>
-                            {
-                                OpenSettings("about");
-                            }
-                        };
-                        ShowSmartActionToast(action);
-                    }
-                    else if (result.Success)
-                    {
-                        Services.Tray?.Notify("NexClip", $"当前已是最新版本 (v{rawVersion})");
-                    }
-                    else
-                    {
-                        Services.Tray?.Notify("NexClip", $"检查更新失败: {result.ErrorMessage}");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Log.Error("托盘检查更新异常", ex);
-            }
-        });
     }
 
     /// <summary>托盘重启:等待旧实例进程完全退出(最多 10 秒),避免新旧进程并存。</summary>

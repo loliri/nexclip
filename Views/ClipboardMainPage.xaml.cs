@@ -784,6 +784,22 @@ public sealed partial class ClipboardMainPage : Page
                             menuItem.Visibility = Visibility.Collapsed;
                         }
                     }
+                    else if (menuItem.Name == "SmartTertiaryMenuItem")
+                    {
+                        if (_contextSmartAction?.TertiaryButtonText != null)
+                        {
+                            menuItem.Text = _contextSmartAction.TertiaryButtonText;
+                            if (menuItem.Icon is ImageIcon imgIcon)
+                            {
+                                imgIcon.Source = _contextSmartAction.TertiaryButtonIcon ?? Lucide.Copy;
+                            }
+                            menuItem.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            menuItem.Visibility = Visibility.Collapsed;
+                        }
+                    }
                     else if (menuItem.Name == "RemarkMenuItem")
                     {
                         menuItem.Text = (_contextItem?.HasRemark == true) ? "修改备注" : "添加备注";
@@ -843,6 +859,11 @@ public sealed partial class ClipboardMainPage : Page
     private void SmartSecondaryMenuItem_Click(object sender, RoutedEventArgs e)
     {
         _contextSmartAction?.SecondaryAction?.Invoke();
+    }
+
+    private void SmartTertiaryMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        _contextSmartAction?.TertiaryAction?.Invoke();
     }
 
     /// <summary>右键条目:记录目标并同步到 ListView 真实选中项,便于菜单操作。</summary>

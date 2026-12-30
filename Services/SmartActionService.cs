@@ -13,7 +13,7 @@ public static class SmartActionService
     private static readonly Regex HexColorRegex = new(@"^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", RegexOptions.Compiled);
     private static readonly Regex RgbColorRegex = new(@"^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([\d.]+))?\s*\)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex HslColorRegex = new(@"^hsla?\(\s*(\d{1,3})\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%(?:\s*,\s*([\d.]+))?\s*\)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex GitHubRepoRegex = new(@"https?://(?:www\.)?github\.com/([a-zA-Z0-9_\-\.]+)/([a-zA-Z0-9_\-\.]+)(?:/.*)?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex GitHubRepoRegex = new(@"https?://(?:www\.)?github\.com/([a-zA-Z0-9_\-\.]+)/([a-zA-Z0-9_\-\.]+)(/.*)?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ExtractionCodeRegex = new(@"(?:提取码|密码|访问码|code|pwd)[:：\s]*([a-zA-Z0-9]{4,8})|[?&]pwd=([a-zA-Z0-9]{4,8})", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex UrlRegex = new(@"(https?://[a-zA-Z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -427,6 +427,15 @@ public static class SmartActionService
             }
             var repoUrl = $"https://github.com/{owner}/{repo}";
             var cloneCmd = $"git clone {repoUrl}.git";
+            var shallowCloneCmd = $"git clone --depth 1 {repoUrl}.git";
+
+            // 链接带有仓库以外的路径 (issue / 文件 / 目录等) 时打开原链接,仅仓库首页链接才打开仓库
+            var extraPath = ghMatch.Groups[3].Value;
+            var cut = extraPath.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '"', '\'', '<', '>' });
+            if (cut >= 0) extraPath = extraPath.Substring(0, cut);
+            extraPath = extraPath.TrimEnd('.', ',', ';', ':', '!', ')', ']', '}');
+            var hasExtraPath = extraPath.Length > 1;
+            var openUrl = hasExtraPath ? repoUrl + extraPath : repoUrl;
 
             return new SmartAction
             {
@@ -434,12 +443,15 @@ public static class SmartActionService
                 Title = $"GitHub 仓库 · {owner}/{repo}",
                 Subtitle = repoUrl,
                 Icon = Lucide.ExternalLink,
-                PrimaryButtonText = "打开仓库",
+                PrimaryButtonText = hasExtraPath ? "打开链接" : "打开仓库",
                 PrimaryButtonIcon = Lucide.ExternalLinkAccent,
-                PrimaryAction = () => OpenBrowser(repoUrl),
+                PrimaryAction = () => OpenBrowser(openUrl),
                 SecondaryButtonText = "复制 Git Clone",
                 SecondaryButtonIcon = Lucide.Copy,
-                SecondaryAction = () => CopyToClipboard(cloneCmd)
+                SecondaryAction = () => CopyToClipboard(cloneCmd),
+                TertiaryButtonText = "复制浅克隆",
+                TertiaryButtonIcon = Lucide.Copy,
+                TertiaryAction = () => CopyToClipboard(shallowCloneCmd)
             };
         }
 

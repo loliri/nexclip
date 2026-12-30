@@ -62,13 +62,3 @@ NexClip_Setup.exe /diagnose=report.txt  # 生成运行环境诊断报告
 ```
 
 退出码：`0` 成功、`1` 失败、`2` 取消、`3010` 成功但需重启系统。
-
----
-
-## 独立分支
-
-本项目已支持独立分支拉取与开发：
-```bash
-git clone -b windows https://github.com/yixing233/nexclip.git
-```
-拉取后根目录即为 WinUI 3 原生工程，可直接使用 Visual Studio 2022 打开。

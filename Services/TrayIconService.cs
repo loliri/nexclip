@@ -17,7 +17,6 @@ public sealed class TrayIconService : IDisposable
     public TrayIconService(
         Action onActivate,
         Action onShow,
-        Action onCheckUpdate,
         Action onSettings,
         Action onRestart,
         Action onExit)
@@ -25,7 +24,6 @@ public sealed class TrayIconService : IDisposable
         _trayManager = new TrayManager(
             onActivate,
             onShow,
-            onCheckUpdate,
             onSettings,
             onRestart,
             onExit,

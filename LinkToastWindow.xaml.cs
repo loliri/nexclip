@@ -107,6 +107,18 @@ public sealed partial class LinkToastWindow : Window
             SecondaryActionButton.Visibility = Visibility.Collapsed;
         }
 
+        // 5. 第三操作按钮
+        if (!string.IsNullOrEmpty(action.TertiaryButtonText) && action.TertiaryAction != null)
+        {
+            TertiaryButtonLabel.Text = action.TertiaryButtonText;
+            TertiaryButtonImage.Source = action.TertiaryButtonIcon ?? Lucide.Copy;
+            TertiaryActionButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TertiaryActionButton.Visibility = Visibility.Collapsed;
+        }
+
         // 轻量浮窗：去标题栏、不占任务栏、不进 Alt+Tab、置顶
         AppWindow.IsShownInSwitchers = false;
         ExtendsContentIntoTitleBar = true;
@@ -367,9 +379,29 @@ public sealed partial class LinkToastWindow : Window
         }
     }
 
+    public void ExecuteTertiaryAction()
+    {
+        if (_closed) return;
+        _closed = true;
+        try
+        {
+            _action.TertiaryAction?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("执行第三直达动作失败", ex);
+        }
+        finally
+        {
+            Close();
+        }
+    }
+
     private void PrimaryAction_Click(object sender, RoutedEventArgs e) => ExecutePrimaryAction();
 
     private void SecondaryAction_Click(object sender, RoutedEventArgs e) => ExecuteSecondaryAction();
+
+    private void TertiaryAction_Click(object sender, RoutedEventArgs e) => ExecuteTertiaryAction();
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 

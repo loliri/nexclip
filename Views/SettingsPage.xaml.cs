@@ -335,24 +335,11 @@ public sealed partial class SettingsPage : Page
 
     // ========== 关于 ==========
 
-    private void OpenProject_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://github.com/yixing233/nexclip") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("打开项目主页失败", ex);
-            _vm.ShowMessage($"打开项目主页失败：{ServerApi.DescribeException(ex, "请检查默认浏览器设置。")}", InfoBarSeverity.Error);
-        }
-    }
-
     private void CopyVersionInfo_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var info = $"NexClip {_vm.VersionText} | 框架: WinUI 3 / .NET | 服务端: NexClip Server (node) | 数据位置: {_vm.ConfiguredStorageDir} | 项目: github.com/yixing233/nexclip";
+            var info = $"NexClip {_vm.VersionText} | 框架: WinUI 3 / .NET | 服务端: NexClip Server (node) | 数据位置: {_vm.ConfiguredStorageDir}";
             _ = CopyVersionInfoAsync(info);
         }
         catch (Exception ex)
@@ -819,39 +806,6 @@ public sealed partial class SettingsPage : Page
             }
 
             return finalSize;
-        }
-    }
-
-    private void OpenRelease_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var isDirect = string.Equals(App.Services?.Settings?.UpdateSource, "direct", StringComparison.OrdinalIgnoreCase);
-            var url = (isDirect && !string.IsNullOrWhiteSpace(_vm.UpdateDownloadUrl))
-                ? _vm.UpdateDownloadUrl
-                : (!string.IsNullOrWhiteSpace(_vm.UpdateReleaseUrl) ? _vm.UpdateReleaseUrl : "https://github.com/loliri/nexclip/releases");
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("打开更新链接失败", ex);
-            _vm.ShowMessage($"打开更新链接失败：{ex.Message}", InfoBarSeverity.Error);
-        }
-    }
-
-    private void OpenDownloadFolder_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var tempDir = Path.Combine(Path.GetTempPath(), "NexClip_Update");
-            if (Directory.Exists(tempDir))
-            {
-                Process.Start(new ProcessStartInfo("explorer.exe", tempDir) { UseShellExecute = true });
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("打开下载目录失败", ex);
         }
     }
 

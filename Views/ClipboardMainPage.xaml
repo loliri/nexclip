@@ -330,6 +330,11 @@
                                             <ImageIcon Source="{x:Bind services:Lucide.Copy}" />
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
+                                    <MenuFlyoutItem x:Name="SmartTertiaryMenuItem" Click="SmartTertiaryMenuItem_Click" Visibility="Collapsed">
+                                        <MenuFlyoutItem.Icon>
+                                            <ImageIcon Source="{x:Bind services:Lucide.Copy}" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
                                     <MenuFlyoutSeparator x:Name="SmartActionSeparator" Visibility="Collapsed" />
 
                                     <MenuFlyoutItem Text="复制" Click="CopyMenuItem_Click">
@@ -622,6 +627,23 @@
                                         <StackPanel Orientation="Horizontal" Spacing="5">
                                             <Image Source="{x:Bind SmartSecondaryIcon, Mode=OneWay}" Width="12" Height="12" />
                                             <TextBlock Text="{x:Bind SmartSecondaryText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- 第三动作胶囊按钮 (如复制浅克隆) -->
+                                    <Button
+                                        Padding="8,3"
+                                        MinHeight="26"
+                                        CornerRadius="13"
+                                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        Visibility="{x:Bind HasSmartTertiary, Mode=OneWay, Converter={StaticResource BoolToVis}}"
+                                        Command="{x:Bind SmartTertiaryCommand}"
+                                        ToolTipService.ToolTip="{x:Bind SmartTertiaryToolTip, Mode=OneWay}">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <Image Source="{x:Bind SmartTertiaryIcon, Mode=OneWay}" Width="12" Height="12" />
+                                            <TextBlock Text="{x:Bind SmartTertiaryText, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
