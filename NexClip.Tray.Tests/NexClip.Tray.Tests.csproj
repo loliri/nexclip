@@ -26,7 +26,6 @@
 
   <ItemGroup>
     <Content Include="..\Assets\lucide\clipboard.svg" Link="Assets\lucide\clipboard.svg" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\Assets\lucide\refresh-cw.svg" Link="Assets\lucide\refresh-cw.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Assets\lucide\settings.svg" Link="Assets\lucide\settings.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Assets\lucide\rotate-cw.svg" Link="Assets\lucide\rotate-cw.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Assets\lucide\x.svg" Link="Assets\lucide\x.svg" CopyToOutputDirectory="PreserveNewest" />

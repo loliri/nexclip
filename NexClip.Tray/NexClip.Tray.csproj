@@ -18,7 +18,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\Assets\lucide\clipboard.svg" LogicalName="NexClip.Tray.Assets.lucide.clipboard.svg" />
-    <EmbeddedResource Include="..\Assets\lucide\refresh-cw.svg" LogicalName="NexClip.Tray.Assets.lucide.refresh-cw.svg" />
     <EmbeddedResource Include="..\Assets\lucide\settings.svg" LogicalName="NexClip.Tray.Assets.lucide.settings.svg" />
     <EmbeddedResource Include="..\Assets\lucide\rotate-cw.svg" LogicalName="NexClip.Tray.Assets.lucide.rotate-cw.svg" />
     <EmbeddedResource Include="..\Assets\lucide\x.svg" LogicalName="NexClip.Tray.Assets.lucide.x.svg" />

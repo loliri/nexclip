@@ -56,7 +56,6 @@ public sealed class FluentContextMenuStripTests
 
     [Theory]
     [InlineData("Clipboard", "clipboard.svg")]
-    [InlineData("Refresh", "refresh-cw.svg")]
     [InlineData("Settings", "settings.svg")]
     [InlineData("Restart", "rotate-cw.svg")]
     [InlineData("Exit", "x.svg")]

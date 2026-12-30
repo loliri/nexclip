@@ -15,10 +15,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>20261202.02</Version>
-    <AssemblyVersion>2026.12.2.2</AssemblyVersion>
-    <FileVersion>2026.12.2.2</FileVersion>
-    <InformationalVersion>20261202.02</InformationalVersion>
+    <Version>20270101.01</Version>
+    <AssemblyVersion>2027.1.1.1</AssemblyVersion>
+    <FileVersion>2027.1.1.1</FileVersion>
+    <InformationalVersion>20270101.01</InformationalVersion>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <SatelliteResourceLanguages>zh-Hans;zh-CN;en-US;en</SatelliteResourceLanguages>
